@@ -3,18 +3,18 @@ import { ZlsPortal } from '@/components/zls-portal'
 import { issueFormToken } from '@/server/crypto'
 
 export const metadata: Metadata = {
-  title: 'Zenith Legend Series — Choose your group',
-  description: 'Registered teams use their team key to choose their Zenith Legend Series group.',
+  title: 'Zenith Legion Series — Choose your group',
+  description: 'Registered teams use their team key to choose their Zenith Legion Series group.',
   robots: { index: false },
 }
 
-export default function ZenithLegendSeriesPage() {
+export default function ZenithLegionSeriesPage() {
   return (
     <section className="shell grid gap-10 py-16 md:py-24 lg:grid-cols-12">
       <div className="lg:col-span-4">
         <p className="t-label flex items-center gap-3">
           <span className="node node-fill" />
-          Zenith Legend Series
+          Zenith Legion Series
         </p>
         <h1 className="t-display mt-6 text-[clamp(1.6rem,3.6vw,2.6rem)]">Choose your group</h1>
         <p className="t-lede mt-6">Every registered team picks its own group. Each group has its own date and time.</p>

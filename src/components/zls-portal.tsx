@@ -5,7 +5,7 @@ import { zlsAction } from '@/app/actions/zls'
 import { ZLS_START, type ZlsState } from '@/lib/zls-state'
 import { FormGuard, SubmitButton } from './form'
 
-const PAGE = '/zenith-legend-series'
+const PAGE = '/zenithlegionseries'
 
 export function ZlsPortal({ token }: { token: string }) {
   const [state, action] = useActionState(zlsAction, ZLS_START)

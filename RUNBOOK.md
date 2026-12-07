@@ -47,9 +47,9 @@ locked accounts' `super_admin` (Owner) role directly in the database, and record
    every export is logged.
 7. Cancelling a tournament requires a public reason and cancels all active entries.
 
-## Zenith Legend Series group portal
+## Zenith Legion Series group portal
 
-`www.zenithesports.pk/zenith-legend-series`: each team enters its one-time key (`ZLS-XXXX-XXXX`) and picks one
+`www.zenithesports.pk/zenithlegionseries`: each team enters its one-time key (`ZLS-XXXX-XXXX`) and picks one
 group. The database enforces that a choice is final and that no group exceeds its capacity. Teams, groups and
 WhatsApp links are loaded in the Supabase SQL editor, never committed. Open or close selection with
 `update zenith.zls_settings set is_open = true|false`. See who is where: `select * from zenith.zls_roster`.

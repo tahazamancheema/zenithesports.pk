@@ -4,7 +4,7 @@ import { sha256 } from '../crypto'
 import { db } from '../db'
 
 /**
- * Zenith Legend Series — group self-selection (/zenith-legend-series).
+ * Zenith Legion Series — group self-selection (/zenithlegionseries).
  * The rules (one final choice per key, group capacity) are enforced by the
  * database: see supabase/migrations/20261207000100_zenith_legend_series_groups.sql.
  */

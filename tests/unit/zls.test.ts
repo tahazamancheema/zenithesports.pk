@@ -26,7 +26,7 @@ async function setup(capacity = 10) {
   await s.end()
 }
 
-describe('Zenith Legend Series group portal', () => {
+describe('Zenith Legion Series group portal', () => {
   it('normalises keys however they are typed', () => {
     expect(normalizeKey('zls-ab2c-3def')).toBe('ZLS-AB2C-3DEF')
     expect(normalizeKey(' ZLS AB2C 3DEF ')).toBe('ZLS-AB2C-3DEF')
