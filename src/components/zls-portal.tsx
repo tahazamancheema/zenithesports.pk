@@ -1,6 +1,6 @@
 'use client'
 
-import { useActionState, useState } from 'react'
+import { useActionState, useEffect, useState } from 'react'
 import { zlsAction } from '@/app/actions/zls'
 import { ZLS_START, type ZlsState } from '@/lib/zls-state'
 import { FormGuard, SubmitButton } from './form'
@@ -226,8 +226,21 @@ function Pick({ state, action, token }: { state: Extract<ZlsState, { step: 'pick
   )
 }
 
+const REDIRECT_SECONDS = 5
+
 function Done({ state }: { state: Extract<ZlsState, { step: 'done' }> }) {
   const g = state.group
+  // Right after confirming, count down and open the group's WhatsApp automatically.
+  const [left, setLeft] = useState(state.fresh ? REDIRECT_SECONDS : 0)
+  useEffect(() => {
+    if (!state.fresh) return
+    const tick = setInterval(() => setLeft((n) => Math.max(0, n - 1)), 1000)
+    const go = setTimeout(() => window.location.assign(g.whatsappUrl), REDIRECT_SECONDS * 1000)
+    return () => {
+      clearInterval(tick)
+      clearTimeout(go)
+    }
+  }, [state.fresh, g.whatsappUrl])
   return (
     <div className="mx-auto grid max-w-3xl gap-6" style={{ animation: 'rise 700ms var(--ease-out-expo) both' }}>
       <Card className="text-center" >
@@ -243,6 +256,10 @@ function Done({ state }: { state: Extract<ZlsState, { step: 'done' }> }) {
             <Schedule label={g.schedule} big />
           </div>
           {!state.fresh && <p className="mt-3 text-sm text-fg-2">Your team already chose this group. Group choices are final and cannot be changed.</p>}
+        </div>
+        <div className="mx-auto mt-6 max-w-md rounded-xl border border-[#25D366]/50 bg-[#25D366]/10 px-4 py-3 text-sm text-fg">
+          <strong>Join your group’s WhatsApp now.</strong> Your group is final and can’t be changed — all match details are shared in the WhatsApp group.
+          {state.fresh && left > 0 && <span className="mt-1 block font-mono text-xs text-[#25D366]">Taking you to WhatsApp in {left}…</span>}
         </div>
         <a
           href={g.whatsappUrl}
