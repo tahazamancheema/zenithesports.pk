@@ -5,7 +5,6 @@ import { zlsAction } from '@/app/actions/zls'
 import { ZLS_START, type ZlsState } from '@/lib/zls-state'
 import { FormGuard, SubmitButton } from './form'
 
-const PAGE = '/zenithlegionseries'
 const GOLD = '#d9b25f'
 
 export function ZlsPortal({ token }: { token: string }) {
@@ -42,6 +41,29 @@ function Slots({ used, capacity }: { used: number; capacity: number }) {
     <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.07]" aria-hidden>
       <div className="h-full rounded-full bg-gradient-to-r from-[#a8823a] to-[#f3dc9b]" style={{ width: `${pct}%` }} />
     </div>
+  )
+}
+
+/** "Thu 10 Dec · 8:20 PM PKT" → a highlighted date | time block. */
+function Schedule({ label, big = false }: { label: string; big?: boolean }) {
+  const [date, time] = label.split(' · ')
+  const text = big ? 'text-[clamp(1.25rem,3.5vw,1.75rem)]' : 'text-lg'
+  return (
+    <span className="flex items-stretch overflow-hidden rounded-xl border border-[rgba(217,178,95,0.55)] bg-[linear-gradient(135deg,rgba(217,178,95,0.20),rgba(217,178,95,0.06))] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
+      <span className="flex flex-1 flex-col px-3 py-2.5">
+        <span className="font-mono text-[10px] uppercase tracking-[0.25em] text-[#d9b25f]">Date</span>
+        <span className={`font-display uppercase leading-tight tracking-wide text-fg ${text}`}>{date}</span>
+      </span>
+      {time && (
+        <>
+          <span aria-hidden className="w-px bg-[rgba(217,178,95,0.45)]" />
+          <span className="flex flex-1 flex-col px-3 py-2.5">
+            <span className="font-mono text-[10px] uppercase tracking-[0.25em] text-[#d9b25f]">Time</span>
+            <span className={`font-display uppercase leading-tight tracking-wide text-[#f3dc9b] ${text}`}>{time}</span>
+          </span>
+        </>
+      )}
+    </span>
   )
 }
 
@@ -104,7 +126,7 @@ function Pick({ state, action, token }: { state: Extract<ZlsState, { step: 'pick
           Choose a group for <span style={{ color: GOLD }}>{state.team}</span>
         </h2>
         <ul className="mt-5 grid gap-2 text-sm text-fg-2 sm:grid-cols-2">
-          <li>◆ Each group plays on its own date and time.</li>
+          <li>◆ Each group plays on its own date and time — check them carefully.</li>
           <li>◆ Every group holds 18 teams. Full groups are locked.</li>
           <li>
             ◆ <strong className="text-fg">Your choice is final</strong> — it cannot be changed, not even on request.
@@ -143,7 +165,7 @@ function Pick({ state, action, token }: { state: Extract<ZlsState, { step: 'pick
                       <span className="rounded-full bg-[#d9b25f] px-2 py-0.5 font-mono text-[10px] uppercase tracking-widest text-black">Selected</span>
                     ) : null}
                   </span>
-                  <span className="text-sm text-fg">{g.schedule}</span>
+                  <Schedule label={g.schedule} />
                   <Slots used={used} capacity={g.capacity} />
                   <span className="font-mono text-xs text-fg-3">
                     {used}/{g.capacity} teams · {full ? 'no slots left' : `${g.left} slot${g.left === 1 ? '' : 's'} left`}
@@ -180,18 +202,14 @@ function Pick({ state, action, token }: { state: Extract<ZlsState, { step: 'pick
             <button type="button" className="btn btn-primary" disabled={!group || !agree} onClick={() => setReviewing(true)}>
               {group ? `Review: ${group.name} →` : 'Select a group'}
             </button>
-            <a href={PAGE} className="btn btn-ghost">
-              Use a different key
-            </a>
           </div>
         </Card>
       ) : (
         group && (
           <Card className="grid gap-5 border-[#d9b25f]">
             <p className="font-mono text-[11px] uppercase tracking-[0.3em] text-[#d9b25f]">Final confirmation</p>
-            <p className="font-display text-xl uppercase tracking-wide">
-              {group.name} — {group.schedule}
-            </p>
+            <p className="font-display text-xl uppercase tracking-wide">{group.name}</p>
+            <Schedule label={group.schedule} big />
             <p className="text-sm text-fg-2">
               <strong className="text-fg">{state.team}</strong> will be placed in {group.name}. This is final and cannot be undone or changed.
             </p>
@@ -221,7 +239,9 @@ function Done({ state }: { state: Extract<ZlsState, { step: 'done' }> }) {
               {g.name}
             </span>
           </h2>
-          <p className="mt-4 text-lg text-fg">{g.schedule}</p>
+          <div className="mx-auto mt-5 max-w-md text-left">
+            <Schedule label={g.schedule} big />
+          </div>
           {!state.fresh && <p className="mt-3 text-sm text-fg-2">Your team already chose this group. Group choices are final and cannot be changed.</p>}
         </div>
         <a
