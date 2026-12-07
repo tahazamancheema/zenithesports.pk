@@ -1,6 +1,8 @@
 'use server'
 
+import { after } from 'next/server'
 import { failure, guardPublic } from '@/server/action-guard'
+import { deliverPending } from '@/server/notify'
 import { consume, RateLimitError } from '@/server/rate-limit'
 import { choose, lookup, normalizeKey } from '@/server/services/zls'
 import type { ZlsState } from '@/lib/zls-state'
@@ -30,7 +32,9 @@ export async function zlsAction(prev: ZlsState, fd: FormData): Promise<ZlsState>
       const groupId = Number(fd.get('group'))
       if (!Number.isInteger(groupId) || groupId < 1 || groupId > 99) return back('Choose a group first.')
       if (fd.get('agree') !== 'yes') return back('Tick the box to confirm you understand the choice is final.')
-      const r = await choose(key, groupId, ip)
+      const { result: r, filled } = await choose(key, groupId, ip)
+      // A group just filled: send the admin its slot list after the response.
+      if (filled) after(() => deliverPending())
       if (r.kind === 'done') return { step: 'done', team: r.team, group: r.group, fresh: r.fresh }
       if (r.kind === 'invalid') return await wrongKey()
       if (r.kind === 'closed') return { step: 'key', key: typed, error: CLOSED }
