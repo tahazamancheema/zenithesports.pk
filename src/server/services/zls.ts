@@ -4,6 +4,9 @@ import { sha256 } from '../crypto'
 import { db } from '../db'
 import { enqueue } from '../notify'
 
+/** Team names are always shown in capitals. */
+export const upper = (name: string) => name.toLocaleUpperCase('en')
+
 /**
  * Zenith Legion Series — group self-selection (/zenithlegionseries).
  * The rules (one final choice per key, group capacity) are enforced by the
@@ -55,7 +58,7 @@ async function rosterOf(groupId: number): Promise<string[]> {
   const rows = await db()<{ teamName: string }[]>`
     select team_name from zenith.zls_teams where group_id = ${groupId} order by chosen_at, id
   `
-  return rows.map((r) => r.teamName)
+  return rows.map((r) => upper(r.teamName))
 }
 
 async function chosenGroup(id: number): Promise<ZlsChosen> {
@@ -74,7 +77,7 @@ async function allGroups(): Promise<ZlsGroup[]> {
     select group_id, team_name from zenith.zls_teams where group_id is not null order by chosen_at, id
   `
   const by = new Map<number, string[]>()
-  for (const m of members) by.set(m.groupId, [...(by.get(m.groupId) ?? []), m.teamName])
+  for (const m of members) by.set(m.groupId, [...(by.get(m.groupId) ?? []), upper(m.teamName)])
   return groups.map((g) => ({
     id: g.id,
     name: g.name,
@@ -91,9 +94,9 @@ export async function lookup(canonicalKey: string): Promise<ZlsLookup> {
   `
   if (!team) return { kind: 'invalid' }
   // A team that already chose can always see its group again, even after selection closes.
-  if (team.groupId !== null) return { kind: 'chosen', team: team.teamName, group: await chosenGroup(team.groupId) }
-  if (!(await isOpen())) return { kind: 'closed', team: team.teamName }
-  return { kind: 'pick', team: team.teamName, groups: await allGroups() }
+  if (team.groupId !== null) return { kind: 'chosen', team: upper(team.teamName), group: await chosenGroup(team.groupId) }
+  if (!(await isOpen())) return { kind: 'closed', team: upper(team.teamName) }
+  return { kind: 'pick', team: upper(team.teamName), groups: await allGroups() }
 }
 
 /** The first time a group reaches capacity, email its slot list to the admin address. */
@@ -108,7 +111,7 @@ async function notifyIfFull(groupId: number) {
   const rows = await db()<{ id: number; teamName: string; phone: string | null; email: string | null }[]>`
     select id, team_name, phone, email from zenith.zls_teams where group_id = ${groupId} order by chosen_at, id
   `
-  const list = rows.map((r, i) => `${i + 1}. ${r.teamName}  —  ${r.phone ?? '-'}  (#${r.id})`).join('\n')
+  const list = rows.map((r, i) => `${i + 1}. ${upper(r.teamName)}  —  ${r.phone ?? '-'}  (#${r.id})`).join('\n')
   await enqueue(db(), {
     channel: 'email',
     recipient: g.adminEmail,
@@ -135,7 +138,7 @@ export async function choose(canonicalKey: string, groupId: number, ipHash: stri
         await audit(db(), { ...PUBLIC_ACTOR, surface: 'hq', ipHash }, 'zls.group_chosen', { type: 'zls_team', id: String(team.id) }, { group: r.chosenGroup })
         filled = await notifyIfFull(r.chosenGroup!)
       }
-      return { result: { kind: 'done', team: team.teamName, group: await chosenGroup(r.chosenGroup!), fresh: r.status === 'ok' }, filled }
+      return { result: { kind: 'done', team: upper(team.teamName), group: await chosenGroup(r.chosenGroup!), fresh: r.status === 'ok' }, filled }
     }
     case 'invalid_key':
       return { result: { kind: 'invalid' }, filled: false }

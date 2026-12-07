@@ -1,7 +1,7 @@
 'use client'
 
 import { useActionState, useMemo, useState } from 'react'
-import { zlsAdminLogin, zlsAdminLogout, zlsMarkSent, type ZlsLoginState } from '@/app/actions/zls-admin'
+import { zlsAdminLogin, zlsAdminLogout, zlsMarkSent, zlsUnmarkSent, type ZlsLoginState } from '@/app/actions/zls-admin'
 import type { AdminGroup, AdminTeam } from '@/server/services/zls-admin'
 import { SubmitButton } from './form'
 
@@ -55,19 +55,22 @@ type Filter = 'todo' | 'sent' | 'nogroup' | 'all'
 
 export function ZlsAdminBoard({ teams, groups, open, keysReady }: { teams: AdminTeam[]; groups: AdminGroup[]; open: boolean; keysReady: boolean }) {
   const [admin, setAdmin] = useState(0) // 0 = everyone's list, 1..5 = that admin's share
-  const [filter, setFilter] = useState<Filter>('todo')
+  const [filter, setFilter] = useState<Filter>('all')
   const [q, setQ] = useState('')
-  const [sent, setSent] = useState<Record<number, string>>({})
+  // Clicks made on this page: a name = marked sent, null = undone. Rows touched here never jump out of the list.
+  const [sent, setSent] = useState<Record<number, string | null>>({})
   const [copied, setCopied] = useState<number | null>(null)
 
   const per = Math.ceil(teams.length / ADMINS.length)
   const groupName = useMemo(() => new Map(groups.map((g) => [g.id, g.name])), [groups])
-  const isSent = (t: AdminTeam) => Boolean(sent[t.id] || t.waSentAt)
+  const isSent = (t: AdminTeam) => (t.id in sent ? sent[t.id] !== null : Boolean(t.waSentAt))
+  const sentBy = (t: AdminTeam) => (t.id in sent ? sent[t.id] : t.waSentBy)
 
   const shown = teams.filter((t, i) => {
     if (admin && Math.floor(i / per) + 1 !== admin) return false
-    if (filter === 'todo' && isSent(t)) return false
-    if (filter === 'sent' && !isSent(t)) return false
+    const touched = t.id in sent
+    if (filter === 'todo' && !touched && isSent(t)) return false
+    if (filter === 'sent' && !touched && !isSent(t)) return false
     if (filter === 'nogroup' && t.groupId !== null) return false
     const needle = q.trim().toLowerCase()
     return !needle || t.team.toLowerCase().includes(needle) || (t.phone ?? '').includes(needle) || String(t.id) === needle
@@ -80,6 +83,11 @@ export function ZlsAdminBoard({ teams, groups, open, keysReady }: { teams: Admin
     const by = admin ? ADMINS[admin - 1] : 'admin'
     setSent((s) => ({ ...s, [t.id]: by }))
     void zlsMarkSent(t.id, by)
+  }
+
+  function undo(t: AdminTeam) {
+    setSent((s) => ({ ...s, [t.id]: null }))
+    void zlsUnmarkSent(t.id)
   }
 
   async function copyGroup(g: AdminGroup) {
@@ -209,9 +217,15 @@ export function ZlsAdminBoard({ teams, groups, open, keysReady }: { teams: Admin
                           onClick={() => open_(t)}
                           className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold ${done ? 'border border-[#25D366]/50 text-[#25D366]' : 'bg-[#25D366] text-black'}`}
                         >
-                          {done ? `Sent ✓ ${sent[t.id] ?? t.waSentBy ?? ''} · again` : 'Open WhatsApp →'}
+                          {done ? `Sent ✓ ${sentBy(t) ?? ''} · open again` : 'Open WhatsApp →'}
                         </a>
-                      ) : (
+                      ) : null}
+                      {href && done && (
+                        <button type="button" onClick={() => undo(t)} className="ml-2 text-xs text-fg-3 underline hover:text-fg">
+                          Undo
+                        </button>
+                      )}
+                      {href ? null : (
                         <span className="text-xs text-bad">{t.key ? 'No usable number — email only' : 'Key missing'}</span>
                       )}
                     </td>
@@ -222,7 +236,7 @@ export function ZlsAdminBoard({ teams, groups, open, keysReady }: { teams: Admin
           </table>
         </div>
         <p className="text-xs text-fg-3">
-          Tip: choose your name in the first box so your share of the list shows and “Sent” records who sent it. Send one about every 5–10 seconds, not in bursts.
+          Tip: choose your name in the first box so your share of the list shows and “Sent” records who sent it. Clicked by mistake? Press Undo. Send one about every 5–10 seconds, not in bursts.
         </p>
       </section>
     </div>
