@@ -3,7 +3,7 @@
 import { refresh } from 'next/cache'
 import { consume, RateLimitError } from '@/server/rate-limit'
 import { assertSameOrigin, ipHash, OriginError } from '@/server/request'
-import { endAdminSession, isAdmin, markWhatsAppSent, startAdminSession, verifyHisaabPassword } from '@/server/services/zls-admin'
+import { endAdminSession, isAdmin, markWhatsAppSent, startAdminSession, unmarkWhatsAppSent, verifyHisaabPassword } from '@/server/services/zls-admin'
 
 export type ZlsLoginState = { error?: string }
 
@@ -37,5 +37,14 @@ export async function zlsMarkSent(teamId: number, by: string): Promise<boolean> 
   if (!(await isAdmin())) return false
   if (!Number.isInteger(teamId) || teamId < 1) return false
   await markWhatsAppSent(teamId, by || 'admin')
+  return true
+}
+
+/** Clears the "sent" mark, e.g. after a test click. */
+export async function zlsUnmarkSent(teamId: number): Promise<boolean> {
+  await assertSameOrigin()
+  if (!(await isAdmin())) return false
+  if (!Number.isInteger(teamId) || teamId < 1) return false
+  await unmarkWhatsAppSent(teamId)
   return true
 }

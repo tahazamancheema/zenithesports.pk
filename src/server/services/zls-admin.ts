@@ -4,6 +4,7 @@ import { cookies } from 'next/headers'
 import { hmac, safeEqual } from '../crypto'
 import { db } from '../db'
 import { env, isProd } from '../env'
+import { upper } from './zls'
 
 /**
  * Zenith Legion Series — admin send page (/admin/zls-links).
@@ -140,7 +141,7 @@ export async function adminData(): Promise<{ teams: AdminTeam[]; groups: AdminGr
   `
   const teams: AdminTeam[] = rows.map((r) => ({
     id: r.id,
-    team: r.teamName,
+    team: upper(r.teamName),
     phone: r.phone,
     wa: r.phone && /^\+\d{10,15}$/.test(r.phone) ? r.phone.slice(1) : null,
     email: r.email,
@@ -161,7 +162,7 @@ export async function adminData(): Promise<{ teams: AdminTeam[]; groups: AdminGr
       name: g.name,
       schedule: g.scheduleLabel,
       capacity: g.capacity,
-      teams: byGroup.filter((r) => r.groupId === g.id).map((r) => ({ id: r.id, team: r.teamName, phone: r.phone })),
+      teams: byGroup.filter((r) => r.groupId === g.id).map((r) => ({ id: r.id, team: upper(r.teamName), phone: r.phone })),
     })),
   }
 }
@@ -171,4 +172,8 @@ export async function markWhatsAppSent(teamId: number, by: string) {
     update zenith.zls_teams set wa_sent_at = now(), wa_sent_by = ${by.slice(0, 40)}
      where id = ${teamId}
   `
+}
+
+export async function unmarkWhatsAppSent(teamId: number) {
+  await db()`update zenith.zls_teams set wa_sent_at = null, wa_sent_by = null where id = ${teamId}`
 }
