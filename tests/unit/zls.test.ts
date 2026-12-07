@@ -40,9 +40,9 @@ describe('Zenith Legion Series group portal', () => {
     const t = await team('Alpha')
     const before = await lookup(t.key)
     expect(before.kind).toBe('pick')
-    const first = await choose(t.key, 98, 'ip')
+    const first = (await choose(t.key, 98, 'ip')).result
     expect(first).toMatchObject({ kind: 'done', fresh: true, group: { id: 98, whatsappUrl: 'https://chat.whatsapp.com/TestX' } })
-    const second = await choose(t.key, 99, 'ip')
+    const second = (await choose(t.key, 99, 'ip')).result
     expect(second).toMatchObject({ kind: 'done', fresh: false, group: { id: 98 } })
     expect(await lookup(t.key)).toMatchObject({ kind: 'chosen', group: { id: 98 } })
   })
@@ -61,7 +61,7 @@ describe('Zenith Legion Series group portal', () => {
     await s`insert into zenith.zls_groups (id, name, schedule_label, whatsapp_url, capacity) values (97, 'Group Z', 'Mon', 'https://chat.whatsapp.com/TestZ', 3)`
     await s.end()
     const teams = await Promise.all(Array.from({ length: 8 }, (_, i) => team(`Racer ${i}`)))
-    const results = await Promise.all(teams.map((t) => choose(t.key, 97, 'ip')))
+    const results = (await Promise.all(teams.map((t) => choose(t.key, 97, 'ip')))).map((r) => r.result)
     expect(results.filter((r) => r.kind === 'done')).toHaveLength(3)
     expect(results.filter((r) => r.kind === 'full')).toHaveLength(5)
     const c = sql()
@@ -90,12 +90,30 @@ describe('Zenith Legion Series group portal', () => {
     const s = sql()
     await s`update zenith.zls_settings set is_open = false`
     try {
-      expect(await choose(waiting.key, 98, 'ip')).toEqual({ kind: 'closed' })
+      expect((await choose(waiting.key, 98, 'ip')).result).toEqual({ kind: 'closed' })
       expect(await lookup(waiting.key)).toMatchObject({ kind: 'closed' })
       expect(await lookup(done.key)).toMatchObject({ kind: 'chosen', group: { id: 98 } })
     } finally {
       await s`update zenith.zls_settings set is_open = true`
       await s.end()
     }
+  })
+
+  it('shows every group roster before choosing, and only the own group after', async () => {
+    await setup()
+    const a = await team('Roster A')
+    const b = await team('Roster B')
+    await choose(a.key, 98, 'ip')
+    const before = await lookup(b.key)
+    expect(before.kind).toBe('pick')
+    if (before.kind !== 'pick') return
+    expect(before.groups.find((g) => g.id === 98)?.teams).toContain('Roster A')
+    await choose(b.key, 99, 'ip')
+    const after = await lookup(b.key)
+    expect(after.kind).toBe('chosen')
+    if (after.kind !== 'chosen') return
+    expect(after.group.teams).toContain('Roster B')
+    expect(after.group.teams).not.toContain('Roster A')
+    expect(JSON.stringify(after)).not.toContain('"groups"')
   })
 })

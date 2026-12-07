@@ -2,15 +2,19 @@ import 'server-only'
 import { audit, PUBLIC_ACTOR } from '../audit'
 import { sha256 } from '../crypto'
 import { db } from '../db'
+import { enqueue } from '../notify'
 
 /**
  * Zenith Legion Series — group self-selection (/zenithlegionseries).
  * The rules (one final choice per key, group capacity) are enforced by the
  * database: see supabase/migrations/20261207000100_zenith_legend_series_groups.sql.
+ *
+ * Before choosing, a team sees every group with the names of the teams already
+ * in it. After choosing, it sees only its own group's teams.
  */
 
-export type ZlsGroup = { id: number; name: string; schedule: string; left: number; capacity: number }
-export type ZlsChosen = { id: number; name: string; schedule: string; whatsappUrl: string }
+export type ZlsGroup = { id: number; name: string; schedule: string; left: number; capacity: number; teams: string[] }
+export type ZlsChosen = { id: number; name: string; schedule: string; whatsappUrl: string; capacity: number; teams: string[] }
 
 export type ZlsLookup =
   | { kind: 'invalid' }
@@ -47,11 +51,38 @@ async function isOpen() {
   return row.open
 }
 
-async function chosenGroup(id: number): Promise<ZlsChosen> {
-  const [g] = await db()<{ id: number; name: string; scheduleLabel: string; whatsappUrl: string }[]>`
-    select id, name, schedule_label, whatsapp_url from zenith.zls_groups where id = ${id}
+async function rosterOf(groupId: number): Promise<string[]> {
+  const rows = await db()<{ teamName: string }[]>`
+    select team_name from zenith.zls_teams where group_id = ${groupId} order by chosen_at, id
   `
-  return { id: g.id, name: g.name, schedule: g.scheduleLabel, whatsappUrl: g.whatsappUrl }
+  return rows.map((r) => r.teamName)
+}
+
+async function chosenGroup(id: number): Promise<ZlsChosen> {
+  const [g] = await db()<{ id: number; name: string; scheduleLabel: string; whatsappUrl: string; capacity: number }[]>`
+    select id, name, schedule_label, whatsapp_url, capacity from zenith.zls_groups where id = ${id}
+  `
+  return { id: g.id, name: g.name, schedule: g.scheduleLabel, whatsappUrl: g.whatsappUrl, capacity: g.capacity, teams: await rosterOf(id) }
+}
+
+async function allGroups(): Promise<ZlsGroup[]> {
+  const groups = await db()<{ id: number; name: string; scheduleLabel: string; capacity: number; teamCount: number }[]>`
+    select id, name, schedule_label, capacity, team_count
+      from zenith.zls_groups order by starts_at nulls last, id
+  `
+  const members = await db()<{ groupId: number; teamName: string }[]>`
+    select group_id, team_name from zenith.zls_teams where group_id is not null order by chosen_at, id
+  `
+  const by = new Map<number, string[]>()
+  for (const m of members) by.set(m.groupId, [...(by.get(m.groupId) ?? []), m.teamName])
+  return groups.map((g) => ({
+    id: g.id,
+    name: g.name,
+    schedule: g.scheduleLabel,
+    capacity: g.capacity,
+    left: g.capacity - g.teamCount,
+    teams: by.get(g.id) ?? [],
+  }))
 }
 
 export async function lookup(canonicalKey: string): Promise<ZlsLookup> {
@@ -62,18 +93,33 @@ export async function lookup(canonicalKey: string): Promise<ZlsLookup> {
   // A team that already chose can always see its group again, even after selection closes.
   if (team.groupId !== null) return { kind: 'chosen', team: team.teamName, group: await chosenGroup(team.groupId) }
   if (!(await isOpen())) return { kind: 'closed', team: team.teamName }
-  const groups = await db()<{ id: number; name: string; scheduleLabel: string; capacity: number; teamCount: number }[]>`
-    select id, name, schedule_label, capacity, team_count
-      from zenith.zls_groups order by starts_at nulls last, id
-  `
-  return {
-    kind: 'pick',
-    team: team.teamName,
-    groups: groups.map((g) => ({ id: g.id, name: g.name, schedule: g.scheduleLabel, capacity: g.capacity, left: g.capacity - g.teamCount })),
-  }
+  return { kind: 'pick', team: team.teamName, groups: await allGroups() }
 }
 
-export async function choose(canonicalKey: string, groupId: number, ipHash: string): Promise<ZlsChoice> {
+/** The first time a group reaches capacity, email its slot list to the admin address. */
+async function notifyIfFull(groupId: number) {
+  const [g] = await db()<{ name: string; scheduleLabel: string; capacity: number; adminEmail: string | null }[]>`
+    update zenith.zls_groups g set full_notified_at = now()
+     where g.id = ${groupId} and g.team_count >= g.capacity and g.full_notified_at is null
+    returning g.name, g.schedule_label, g.capacity,
+              (select admin_email from zenith.zls_settings limit 1) as admin_email
+  `
+  if (!g) return false
+  const rows = await db()<{ id: number; teamName: string; phone: string | null; email: string | null }[]>`
+    select id, team_name, phone, email from zenith.zls_teams where group_id = ${groupId} order by chosen_at, id
+  `
+  const list = rows.map((r, i) => `${i + 1}. ${r.teamName}  —  ${r.phone ?? '-'}  (#${r.id})`).join('\n')
+  await enqueue(db(), {
+    channel: 'email',
+    recipient: g.adminEmail,
+    subject: `Zenith Legion Series: ${g.name} is full (${g.capacity}/${g.capacity})`,
+    body: `${g.name} — ${g.scheduleLabel}\n\nSlot list:\n${list}\n\nAll groups: www.zenithesports.pk/admin/zls-links`,
+  })
+  return true
+}
+
+/** Returns the result, and whether this choice filled the group (so the caller can deliver the alert). */
+export async function choose(canonicalKey: string, groupId: number, ipHash: string): Promise<{ result: ZlsChoice; filled: boolean }> {
   const keyHash = hashKey(canonicalKey)
   const [r] = await db()<{ status: string; chosenGroup: number | null }[]>`
     select status, chosen_group from zenith.zls_choose(${keyHash}, ${groupId}::smallint)
@@ -84,18 +130,20 @@ export async function choose(canonicalKey: string, groupId: number, ipHash: stri
       const [team] = await db()<{ id: number; teamName: string }[]>`
         select id, team_name from zenith.zls_teams where key_hash = ${keyHash}
       `
+      let filled = false
       if (r.status === 'ok') {
         await audit(db(), { ...PUBLIC_ACTOR, surface: 'hq', ipHash }, 'zls.group_chosen', { type: 'zls_team', id: String(team.id) }, { group: r.chosenGroup })
+        filled = await notifyIfFull(r.chosenGroup!)
       }
-      return { kind: 'done', team: team.teamName, group: await chosenGroup(r.chosenGroup!), fresh: r.status === 'ok' }
+      return { result: { kind: 'done', team: team.teamName, group: await chosenGroup(r.chosenGroup!), fresh: r.status === 'ok' }, filled }
     }
     case 'invalid_key':
-      return { kind: 'invalid' }
+      return { result: { kind: 'invalid' }, filled: false }
     case 'full':
-      return { kind: 'full' }
+      return { result: { kind: 'full' }, filled: false }
     case 'no_group':
-      return { kind: 'no_group' }
+      return { result: { kind: 'no_group' }, filled: false }
     default:
-      return { kind: 'closed' }
+      return { result: { kind: 'closed' }, filled: false }
   }
 }
