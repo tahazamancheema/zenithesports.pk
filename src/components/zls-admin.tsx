@@ -1,12 +1,39 @@
 'use client'
 
 import { useActionState, useMemo, useState } from 'react'
-import { zlsAdminLogin, zlsAdminLogout, zlsMarkSent, zlsUnmarkSent, type ZlsLoginState } from '@/app/actions/zls-admin'
+import { zlsAdminLogin, zlsAdminLogout, zlsMarkSent, zlsQrMarkSent, zlsQrUnmarkSent, zlsUnmarkSent, type ZlsLoginState } from '@/app/actions/zls-admin'
 import type { AdminGroup, AdminTeam } from '@/server/services/zls-admin'
 import { SubmitButton } from './form'
 
 const PORTAL = 'https://www.zenithesports.pk/zenithlegionseries'
+const QR_PORTAL = 'https://www.zenithesports.pk/zenithlegionseries/qualifiersround'
 const ADMINS = ['Admin 1', 'Admin 2', 'Admin 3', 'Admin 4', 'Admin 5']
+
+export type ZlsRound = 'first' | 'qr'
+
+/** Qualifiers Round invite: same key as the first round, qualified teams only. */
+export function qrWaMessage(team: string, key: string) {
+  return [
+    '*Zenith Legion Series — Qualifiers Round* 🏆',
+    '',
+    `Congratulations *${team}*, you have qualified!`,
+    `Your team key (same as before): *${key}*`,
+    '',
+    'Choose your Qualifiers Round group here:',
+    QR_PORTAL,
+    '',
+    '*How it works:*',
+    '1. Open the link and enter your team key',
+    '2. Look at the groups — each plays on its own date at 10:40 PM, and you can see which teams are already in each',
+    '3. Pick one, confirm, then join your group’s WhatsApp',
+    '',
+    '⚠️ Your choice is FINAL — it cannot be changed later.',
+    '⏳ Each group has only 14 slots. When a group is full it closes.',
+    '🔒 Don’t share your key. Anyone who has it can choose a group for your team.',
+    '',
+    '— Zenith Esports',
+  ].join('\n')
+}
 
 export function waMessage(team: string, key: string) {
   return [
@@ -53,7 +80,23 @@ export function ZlsAdminLogin() {
 
 type Filter = 'todo' | 'sent' | 'nogroup' | 'all'
 
-export function ZlsAdminBoard({ teams, groups, open, keysReady }: { teams: AdminTeam[]; groups: AdminGroup[]; open: boolean; keysReady: boolean }) {
+export function ZlsAdminBoard({
+  teams,
+  groups,
+  open,
+  keysReady,
+  round = 'first',
+}: {
+  teams: AdminTeam[]
+  groups: AdminGroup[]
+  open: boolean
+  keysReady: boolean
+  round?: ZlsRound
+}) {
+  const qr = round === 'qr'
+  const message = qr ? qrWaMessage : waMessage
+  const mark = qr ? zlsQrMarkSent : zlsMarkSent
+  const unmark = qr ? zlsQrUnmarkSent : zlsUnmarkSent
   const [admin, setAdmin] = useState(0) // 0 = everyone's list, 1..5 = that admin's share
   const [filter, setFilter] = useState<Filter>('all')
   const [q, setQ] = useState('')
@@ -82,16 +125,16 @@ export function ZlsAdminBoard({ teams, groups, open, keysReady }: { teams: Admin
   function open_(t: AdminTeam) {
     const by = admin ? ADMINS[admin - 1] : 'admin'
     setSent((s) => ({ ...s, [t.id]: by }))
-    void zlsMarkSent(t.id, by)
+    void mark(t.id, by)
   }
 
   function undo(t: AdminTeam) {
     setSent((s) => ({ ...s, [t.id]: null }))
-    void zlsUnmarkSent(t.id)
+    void unmark(t.id)
   }
 
   async function copyGroup(g: AdminGroup) {
-    const text = [`${g.name} — ${g.schedule} (${g.teams.length}/${g.capacity})`, ...g.teams.map((t, i) => `${i + 1}. ${t.team}${t.phone ? ` — ${t.phone}` : ''}`)].join('\n')
+    const text = [`${g.name} — ${g.schedule} (${g.teams.length}/${g.capacity})`, ...g.teams.map((t) => `${t.slot}. ${t.team}${t.phone ? ` — ${t.phone}` : ''}`)].join('\n')
     try {
       await navigator.clipboard.writeText(text)
       setCopied(g.id)
@@ -105,10 +148,10 @@ export function ZlsAdminBoard({ teams, groups, open, keysReady }: { teams: Admin
     <div className="grid gap-10">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="t-label">Zenith Legion Series</p>
-          <h1 className="t-display mt-2 text-2xl">Send keys & slot lists</h1>
+          <p className="t-label">Zenith Legion Series{qr ? ' · Qualifiers Round' : ''}</p>
+          <h1 className="t-display mt-2 text-2xl">{qr ? 'Qualified teams & slot lists' : 'Send keys & slot lists'}</h1>
           <p className="mt-2 text-sm text-fg-2">
-            {teams.length} teams · WhatsApp opened for {totalSent} · {chosen} have chosen a group · selection is{' '}
+            {teams.length} {qr ? 'qualified ' : ''}teams · WhatsApp opened for {totalSent} · {chosen} have chosen a group · selection is{' '}
             <strong className={open ? 'text-[#25D366]' : 'text-bad'}>{open ? 'OPEN' : 'CLOSED'}</strong>
           </p>
         </div>
@@ -145,9 +188,9 @@ export function ZlsAdminBoard({ teams, groups, open, keysReady }: { teams: Admin
                     <span className="mt-1 block text-xs text-fg-3">{g.schedule}</span>
                   </summary>
                   <ol className="mt-3 grid gap-1 text-xs text-fg-2">
-                    {g.teams.map((t, i) => (
+                    {g.teams.map((t) => (
                       <li key={t.id}>
-                        {i + 1}. {t.team} <span className="text-fg-3">{t.phone ?? ''}</span>
+                        {t.slot}. {t.team} <span className="text-fg-3">{t.phone ?? ''}</span>
                       </li>
                     ))}
                   </ol>
@@ -200,11 +243,14 @@ export function ZlsAdminBoard({ teams, groups, open, keysReady }: { teams: Admin
             <tbody>
               {shown.map((t) => {
                 const done = isSent(t)
-                const href = t.wa && t.key ? `https://wa.me/${t.wa}?text=${encodeURIComponent(waMessage(t.team, t.key))}` : null
+                const href = t.wa && t.key ? `https://wa.me/${t.wa}?text=${encodeURIComponent(message(t.team, t.key))}` : null
                 return (
                   <tr key={t.id} className="border-t border-line">
                     <td className="px-3 py-2 font-mono text-fg-3">{t.id}</td>
-                    <td className="px-3 py-2">{t.team}</td>
+                    <td className="px-3 py-2">
+                      {t.team}
+                      {t.qualifiedOn && <span className="block font-mono text-[10px] text-fg-3">qualified {t.qualifiedOn}</span>}
+                    </td>
                     <td className="px-3 py-2 font-mono text-xs">{t.phone ?? '—'}</td>
                     <td className="px-3 py-2 font-mono text-xs">{t.key ?? '—'}</td>
                     <td className="px-3 py-2 text-xs">{t.groupId ? groupName.get(t.groupId) : <span className="text-fg-3">—</span>}</td>

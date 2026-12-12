@@ -3,7 +3,16 @@
 import { refresh } from 'next/cache'
 import { consume, RateLimitError } from '@/server/rate-limit'
 import { assertSameOrigin, ipHash, OriginError } from '@/server/request'
-import { endAdminSession, isAdmin, markWhatsAppSent, startAdminSession, unmarkWhatsAppSent, verifyHisaabPassword } from '@/server/services/zls-admin'
+import {
+  endAdminSession,
+  isAdmin,
+  markQrWhatsAppSent,
+  markWhatsAppSent,
+  startAdminSession,
+  unmarkQrWhatsAppSent,
+  unmarkWhatsAppSent,
+  verifyHisaabPassword,
+} from '@/server/services/zls-admin'
 
 export type ZlsLoginState = { error?: string }
 
@@ -46,5 +55,23 @@ export async function zlsUnmarkSent(teamId: number): Promise<boolean> {
   if (!(await isAdmin())) return false
   if (!Number.isInteger(teamId) || teamId < 1) return false
   await unmarkWhatsAppSent(teamId)
+  return true
+}
+
+/** Qualifiers Round: records that an admin opened the WhatsApp message for a qualified team. */
+export async function zlsQrMarkSent(teamId: number, by: string): Promise<boolean> {
+  await assertSameOrigin()
+  if (!(await isAdmin())) return false
+  if (!Number.isInteger(teamId) || teamId < 1) return false
+  await markQrWhatsAppSent(teamId, by || 'admin')
+  return true
+}
+
+/** Qualifiers Round: clears the "sent" mark. */
+export async function zlsQrUnmarkSent(teamId: number): Promise<boolean> {
+  await assertSameOrigin()
+  if (!(await isAdmin())) return false
+  if (!Number.isInteger(teamId) || teamId < 1) return false
+  await unmarkQrWhatsAppSent(teamId)
   return true
 }
