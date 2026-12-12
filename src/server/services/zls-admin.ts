@@ -341,3 +341,37 @@ export async function createQrTeam(name: string, phone: string | null, email: st
   }
   throw new Error('Could not generate a unique key')
 }
+
+/**
+ * Staff move: put a team in another group, or take it out of its group (groupId null).
+ * Uses the staff override, so the "final choice" lock is lifted for this one change;
+ * the group capacity is still enforced by the database. In the Qualifiers Round the
+ * team gets the lowest free slot in its new group.
+ */
+export async function moveTeam(round: 'first' | 'qr', teamId: number, groupId: number | null): Promise<'ok' | 'full' | 'no_group' | 'not_found'> {
+  try {
+    return await db().begin(async (tx) => {
+      await tx`select set_config('zenith.zls_override', 'on', true)`
+      const rows =
+        round === 'qr'
+          ? await tx`
+              update zenith.zls_qr_teams
+                 set group_id = ${groupId}, slot = null,
+                     chosen_at = case when ${groupId}::smallint is null then null else now() end
+               where team_id = ${teamId}
+              returning team_id`
+          : await tx`
+              update zenith.zls_teams
+                 set group_id = ${groupId},
+                     chosen_at = case when ${groupId}::smallint is null then null else coalesce(chosen_at, now()) end
+               where id = ${teamId}
+              returning id`
+      return rows.length ? 'ok' : 'not_found'
+    })
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : ''
+    if (msg.includes('zls_full')) return 'full'
+    if (msg.includes('zls_no_group')) return 'no_group'
+    throw e
+  }
+}
