@@ -1,7 +1,8 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { ZlsAdminBoard, ZlsAdminLogin } from '@/components/zls-admin'
-import { adminData, isAdmin, keysConfigured, qrAdminData } from '@/server/services/zls-admin'
+import { ZlsQrManage } from '@/components/zls-qr-manage'
+import { adminData, isAdmin, keysConfigured, qrAdminData, qrCandidates } from '@/server/services/zls-admin'
 
 export const metadata: Metadata = { title: 'Legion Series — send keys', robots: { index: false, follow: false } }
 
@@ -15,6 +16,7 @@ export default async function ZlsLinksPage({ searchParams }: { searchParams: Pro
   }
   const qr = (await searchParams).round === 'qr'
   const data = qr ? await qrAdminData() : await adminData()
+  const candidates = qr ? await qrCandidates() : []
   const tab = (on: boolean) => `rounded-full px-4 py-1.5 text-sm ${on ? 'bg-[#d9b25f] font-semibold text-black' : 'border border-line text-fg-2 hover:text-fg'}`
   return (
     <main className="mx-auto max-w-7xl px-4 py-10 sm:px-8">
@@ -26,6 +28,11 @@ export default async function ZlsLinksPage({ searchParams }: { searchParams: Pro
           Qualifiers Round
         </Link>
       </nav>
+      {qr && (
+        <div className="mb-10">
+          <ZlsQrManage candidates={candidates} removable={data.teams.filter((t) => t.groupId === null).map((t) => ({ id: t.id, team: t.team }))} />
+        </div>
+      )}
       <ZlsAdminBoard key={qr ? 'qr' : 'first'} teams={data.teams} groups={data.groups} open={data.open} keysReady={keysConfigured()} round={qr ? 'qr' : 'first'} />
     </main>
   )
