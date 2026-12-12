@@ -112,8 +112,17 @@ export type AdminTeam = {
   waSentAt: string | null
   waSentBy: string | null
   emailSentAt: string | null
+  /** Qualifiers Round only: the day staff added the team to the qualified list. */
+  qualifiedOn?: string
 }
-export type AdminGroup = { id: number; name: string; schedule: string; capacity: number; teams: { id: number; team: string; phone: string | null }[] }
+export type AdminGroup = {
+  id: number
+  name: string
+  schedule: string
+  capacity: number
+  /** In slot order. phone is null in the Qualifiers Round (slot lists carry names only). */
+  teams: { id: number; team: string; phone: string | null; slot: number }[]
+}
 
 export async function adminData(): Promise<{ teams: AdminTeam[]; groups: AdminGroup[]; open: boolean }> {
   const rows = await db()<
@@ -162,7 +171,7 @@ export async function adminData(): Promise<{ teams: AdminTeam[]; groups: AdminGr
       name: g.name,
       schedule: g.scheduleLabel,
       capacity: g.capacity,
-      teams: byGroup.filter((r) => r.groupId === g.id).map((r) => ({ id: r.id, team: upper(r.teamName), phone: r.phone })),
+      teams: byGroup.filter((r) => r.groupId === g.id).map((r, i) => ({ id: r.id, team: upper(r.teamName), phone: r.phone, slot: i + 1 })),
     })),
   }
 }
@@ -176,4 +185,71 @@ export async function markWhatsAppSent(teamId: number, by: string) {
 
 export async function unmarkWhatsAppSent(teamId: number) {
   await db()`update zenith.zls_teams set wa_sent_at = null, wa_sent_by = null where id = ${teamId}`
+}
+
+// ─── Qualifiers Round ────────────────────────────────────────────────────────
+
+/** Qualified teams only (zenith.zls_qr_teams), newest day first, then by team number. */
+export async function qrAdminData(): Promise<{ teams: AdminTeam[]; groups: AdminGroup[]; open: boolean }> {
+  const rows = await db()<
+    {
+      id: number
+      teamName: string
+      phone: string | null
+      email: string | null
+      keyEnc: string | null
+      groupId: number | null
+      slot: number | null
+      waSentAt: Date | null
+      waSentBy: string | null
+      qualifiedOn: Date
+    }[]
+  >`
+    select t.id, t.team_name, t.phone, t.email, t.key_enc, q.group_id, q.slot, q.wa_sent_at, q.wa_sent_by, q.qualified_on
+      from zenith.zls_qr_teams q join zenith.zls_teams t on t.id = q.team_id
+     order by q.qualified_on desc, t.id
+  `
+  const groups = await db()<{ id: number; name: string; scheduleLabel: string; capacity: number }[]>`
+    select id, name, schedule_label, capacity from zenith.zls_qr_groups order by starts_at nulls last, id
+  `
+  const [s] = await db()<{ open: boolean }[]>`
+    select exists (select 1 from zenith.zls_settings where qr_is_open and (qr_closes_at is null or qr_closes_at > now())) as open
+  `
+  return {
+    open: s.open,
+    teams: rows.map((r) => ({
+      id: r.id,
+      team: upper(r.teamName),
+      phone: r.phone,
+      wa: r.phone && /^\+\d{10,15}$/.test(r.phone) ? r.phone.slice(1) : null,
+      email: r.email,
+      key: decryptKey(r.keyEnc),
+      groupId: r.groupId,
+      waSentAt: r.waSentAt ? r.waSentAt.toISOString() : null,
+      waSentBy: r.waSentBy,
+      emailSentAt: null,
+      qualifiedOn: r.qualifiedOn.toISOString().slice(0, 10),
+    })),
+    groups: groups.map((g) => ({
+      id: g.id,
+      name: g.name,
+      schedule: g.scheduleLabel,
+      capacity: g.capacity,
+      teams: rows
+        .filter((r) => r.groupId === g.id && r.slot !== null)
+        .sort((a, b) => a.slot! - b.slot!)
+        .map((r) => ({ id: r.id, team: upper(r.teamName), phone: null, slot: r.slot! })),
+    })),
+  }
+}
+
+export async function markQrWhatsAppSent(teamId: number, by: string) {
+  await db()`
+    update zenith.zls_qr_teams set wa_sent_at = now(), wa_sent_by = ${by.slice(0, 40)}
+     where team_id = ${teamId}
+  `
+}
+
+export async function unmarkQrWhatsAppSent(teamId: number) {
+  await db()`update zenith.zls_qr_teams set wa_sent_at = null, wa_sent_by = null where team_id = ${teamId}`
 }

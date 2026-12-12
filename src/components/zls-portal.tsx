@@ -1,14 +1,15 @@
 'use client'
 
 import { useActionState, useEffect, useState } from 'react'
-import { zlsAction } from '@/app/actions/zls'
+import { zlsAction, zlsQrAction } from '@/app/actions/zls'
 import { ZLS_START, type ZlsState } from '@/lib/zls-state'
 import { FormGuard, SubmitButton } from './form'
 
 const GOLD = '#d9b25f'
 
-export function ZlsPortal({ token }: { token: string }) {
-  const [state, action] = useActionState(zlsAction, ZLS_START)
+/** round: 'first' = /zenithlegionseries, 'qr' = /zenithlegionseries/qualifiersround (qualified teams only). */
+export function ZlsPortal({ token, round = 'first' }: { token: string; round?: 'first' | 'qr' }) {
+  const [state, action] = useActionState(round === 'qr' ? zlsQrAction : zlsAction, ZLS_START)
   if (state.step === 'done') return <Done state={state} />
   if (state.step === 'pick') return <Pick key={state.groups.map((g) => g.left).join('.')} state={state} action={action} token={token} />
   return <KeyStep state={state} action={action} token={token} />
@@ -127,7 +128,7 @@ function Pick({ state, action, token }: { state: Extract<ZlsState, { step: 'pick
         </h2>
         <ul className="mt-5 grid gap-2 text-sm text-fg-2 sm:grid-cols-2">
           <li>◆ Each group plays on its own date and time — check them carefully.</li>
-          <li>◆ Every group holds 18 teams. Full groups are locked.</li>
+          <li>◆ Every group holds {state.groups[0]?.capacity ?? 18} teams. Full groups are locked.</li>
           <li>
             ◆ <strong className="text-fg">Your choice is final</strong> — it cannot be changed, not even on request.
           </li>
@@ -179,7 +180,7 @@ function Pick({ state, action, token }: { state: Extract<ZlsState, { step: 'pick
                     <ol className="mt-2 grid max-h-48 gap-1 overflow-auto pr-1 text-xs text-fg-2">
                       {g.teams.map((t, i) => (
                         <li key={`${t}-${i}`} className="flex gap-2">
-                          <span className="w-5 shrink-0 text-right font-mono text-fg-3">{i + 1}.</span>
+                          <span className="w-5 shrink-0 text-right font-mono text-fg-3">{g.slots[i] ?? i + 1}.</span>
                           <span>{t}</span>
                         </li>
                       ))}
@@ -288,7 +289,7 @@ function Done({ state }: { state: Extract<ZlsState, { step: 'done' }> }) {
         <ol className="mt-5 grid gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2">
           {g.teams.map((t, i) => (
             <li key={`${t}-${i}`} className={`flex gap-2 ${t === state.team ? 'text-[#f3dc9b]' : 'text-fg-2'}`}>
-              <span className="w-6 shrink-0 text-right font-mono text-fg-3">{i + 1}.</span>
+              <span className="w-6 shrink-0 text-right font-mono text-fg-3">{g.slots[i] ?? i + 1}.</span>
               <span>
                 {t}
                 {t === state.team ? ' (you)' : ''}

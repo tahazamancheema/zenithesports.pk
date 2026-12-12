@@ -16,17 +16,20 @@ export const upper = (name: string) => name.toLocaleUpperCase('en')
  * in it. After choosing, it sees only its own group's teams.
  */
 
-export type ZlsGroup = { id: number; name: string; schedule: string; left: number; capacity: number; teams: string[] }
-export type ZlsChosen = { id: number; name: string; schedule: string; whatsappUrl: string; capacity: number; teams: string[] }
+/** teams[i] holds slot slots[i] (1, 2, 3… in the first round; 5, 6, 7… in the Qualifiers Round). */
+export type ZlsGroup = { id: number; name: string; schedule: string; left: number; capacity: number; teams: string[]; slots: number[] }
+export type ZlsChosen = { id: number; name: string; schedule: string; whatsappUrl: string; capacity: number; teams: string[]; slots: number[] }
 
 export type ZlsLookup =
   | { kind: 'invalid' }
+  | { kind: 'not_qualified'; team: string }
   | { kind: 'chosen'; team: string; group: ZlsChosen }
   | { kind: 'closed'; team: string }
   | { kind: 'pick'; team: string; groups: ZlsGroup[] }
 
 export type ZlsChoice =
   | { kind: 'invalid' }
+  | { kind: 'not_qualified' }
   | { kind: 'closed' }
   | { kind: 'full' }
   | { kind: 'no_group' }
@@ -65,7 +68,8 @@ async function chosenGroup(id: number): Promise<ZlsChosen> {
   const [g] = await db()<{ id: number; name: string; scheduleLabel: string; whatsappUrl: string; capacity: number }[]>`
     select id, name, schedule_label, whatsapp_url, capacity from zenith.zls_groups where id = ${id}
   `
-  return { id: g.id, name: g.name, schedule: g.scheduleLabel, whatsappUrl: g.whatsappUrl, capacity: g.capacity, teams: await rosterOf(id) }
+  const teams = await rosterOf(id)
+  return { id: g.id, name: g.name, schedule: g.scheduleLabel, whatsappUrl: g.whatsappUrl, capacity: g.capacity, teams, slots: teams.map((_, i) => i + 1) }
 }
 
 async function allGroups(): Promise<ZlsGroup[]> {
@@ -85,6 +89,7 @@ async function allGroups(): Promise<ZlsGroup[]> {
     capacity: g.capacity,
     left: g.capacity - g.teamCount,
     teams: by.get(g.id) ?? [],
+    slots: (by.get(g.id) ?? []).map((_, i) => i + 1),
   }))
 }
 

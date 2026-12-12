@@ -93,3 +93,10 @@ their notifications are recorded as `skipped`. Discord receives summaries only �
 
 Supabase daily backups/PITR plus a manual `pg_dump` before any schema change (DEPLOYMENT §1).
 Migrations are additive and checksummed; add new files rather than editing applied ones.
+
+### Legion Series — Qualifiers Round (`/zenithlegionseries/qualifiersround`)
+
+- Qualified teams keep their first-round key. Only teams listed in `zenith.zls_qr_teams` can pick a group; any other key gets "not on the qualified list".
+- Add each day's qualified teams (as `zenith_app`): `insert into zenith.zls_qr_teams (team_id) values (…) on conflict do nothing;`
+- 7 groups (`zenith.zls_qr_groups`), 14 teams each, slots numbered from 5 (`first_slot`). Open/close with `zls_settings.qr_is_open` / `qr_closes_at`.
+- Admin: `/admin/zls-links?round=qr` lists qualified teams with WhatsApp buttons and slot lists (names only, no numbers).
