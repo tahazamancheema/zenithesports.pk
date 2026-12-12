@@ -1,7 +1,7 @@
 'use client'
 
 import { useActionState, useMemo, useState } from 'react'
-import { zlsAdminLogin, zlsAdminLogout, zlsMarkSent, zlsQrMarkSent, zlsQrUnmarkSent, zlsUnmarkSent, type ZlsLoginState } from '@/app/actions/zls-admin'
+import { zlsAdminLogin, zlsAdminLogout, zlsMarkSent, zlsMoveTeam, zlsQrMarkSent, zlsQrUnmarkSent, zlsUnmarkSent, type ZlsLoginState } from '@/app/actions/zls-admin'
 import type { AdminGroup, AdminTeam } from '@/server/services/zls-admin'
 import { SubmitButton } from './form'
 
@@ -28,7 +28,7 @@ export function qrWaMessage(team: string, key: string) {
     '3. Pick one, confirm, then join your group’s WhatsApp',
     '',
     '⚠️ Your choice is FINAL — it cannot be changed later.',
-    '⏳ Each group has only 14 slots. When a group is full it closes.',
+    '⏳ Each group has only 12 slots. When a group is full it closes.',
     '🔒 Don’t share your key. Anyone who has it can choose a group for your team.',
     '',
     '— Zenith Esports',
@@ -253,7 +253,9 @@ export function ZlsAdminBoard({
                     </td>
                     <td className="px-3 py-2 font-mono text-xs">{t.phone ?? '—'}</td>
                     <td className="px-3 py-2 font-mono text-xs">{t.key ?? '—'}</td>
-                    <td className="px-3 py-2 text-xs">{t.groupId ? groupName.get(t.groupId) : <span className="text-fg-3">—</span>}</td>
+                    <td className="px-3 py-2 text-xs">
+                      <GroupPicker team={t} groups={groups} round={round} label={t.groupId ? groupName.get(t.groupId) : undefined} />
+                    </td>
                     <td className="px-3 py-2">
                       {href ? (
                         <a
@@ -285,6 +287,43 @@ export function ZlsAdminBoard({
           Tip: choose your name in the first box so your share of the list shows and “Sent” records who sent it. Clicked by mistake? Press Undo. Send one about every 5–10 seconds, not in bursts.
         </p>
       </section>
+    </div>
+  )
+}
+
+/** Shows a team's group; an admin can change it (or take the team out of its group). */
+function GroupPicker({ team, groups, round, label }: { team: AdminTeam; groups: AdminGroup[]; round: ZlsRound; label?: string }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const change = async (value: string) => {
+    const groupId = value === '' ? null : Number(value)
+    if (groupId === team.groupId) return
+    const target = groupId === null ? 'no group (the team can choose again)' : (groups.find((g) => g.id === groupId)?.name ?? `group ${groupId}`)
+    if (!window.confirm(`Move ${team.team} to ${target}?`)) return
+    setBusy(true)
+    setError(null)
+    const r = await zlsMoveTeam(round, team.id, groupId)
+    setBusy(false)
+    if (!r.ok) setError(r.error ?? 'Could not move the team.')
+  }
+  return (
+    <div className="grid gap-1">
+      <select
+        className="input h-8 w-auto min-w-40 py-0 text-xs"
+        value={team.groupId ?? ''}
+        disabled={busy}
+        onChange={(e) => void change(e.target.value)}
+        aria-label={`Group for ${team.team}`}
+        title={label ?? 'No group yet'}
+      >
+        <option value="">— no group —</option>
+        {groups.map((g) => (
+          <option key={g.id} value={g.id}>
+            {g.name} ({g.teams.length}/{g.capacity})
+          </option>
+        ))}
+      </select>
+      {error && <span className="text-bad">{error}</span>}
     </div>
   )
 }

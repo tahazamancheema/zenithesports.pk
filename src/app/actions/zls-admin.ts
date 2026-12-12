@@ -12,6 +12,7 @@ import {
   unqualifyTeam,
   markQrWhatsAppSent,
   markWhatsAppSent,
+  moveTeam,
   startAdminSession,
   unmarkQrWhatsAppSent,
   unmarkWhatsAppSent,
@@ -131,4 +132,19 @@ export async function zlsQrCreateTeam(_: ZlsCreateState, fd: FormData): Promise<
     console.error('zls create team failed', e instanceof Error ? e.message : e)
     return { error: 'Could not create the team. Try again in a minute.', values }
   }
+}
+
+/** Staff: change a team's group (or remove it from its group). Capacity still applies. */
+export async function zlsMoveTeam(round: 'first' | 'qr', teamId: number, groupId: number | null): Promise<{ ok: boolean; error?: string }> {
+  await assertSameOrigin()
+  if (!(await isAdmin())) return { ok: false, error: 'Your admin session has expired. Reload and sign in again.' }
+  if (round !== 'first' && round !== 'qr') return { ok: false, error: 'Unknown round.' }
+  if (!Number.isInteger(teamId) || teamId < 1) return { ok: false, error: 'Unknown team.' }
+  if (groupId !== null && (!Number.isInteger(groupId) || groupId < 1 || groupId > 99)) return { ok: false, error: 'Unknown group.' }
+  const r = await moveTeam(round, teamId, groupId)
+  refresh()
+  if (r === 'ok') return { ok: true }
+  if (r === 'full') return { ok: false, error: 'That group is full. Move someone out first or pick another group.' }
+  if (r === 'no_group') return { ok: false, error: 'That group does not exist.' }
+  return { ok: false, error: 'That team is not in this round.' }
 }
