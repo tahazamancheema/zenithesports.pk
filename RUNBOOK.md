@@ -100,3 +100,4 @@ Migrations are additive and checksummed; add new files rather than editing appli
 - Add each day's qualified teams (as `zenith_app`): `insert into zenith.zls_qr_teams (team_id) values (…) on conflict do nothing;`
 - 7 groups (`zenith.zls_qr_groups`), 14 teams each, slots numbered from 5 (`first_slot`). Open/close with `zls_settings.qr_is_open` / `qr_closes_at`.
 - Admin: `/admin/zls-links?round=qr` lists qualified teams with WhatsApp buttons and slot lists (names only, no numbers).
+- Admins can manage the qualified list themselves on `/admin/zls-links?round=qr`: mark first-round teams as qualified, create a new team (random key generated and encrypted server-side), or remove a team that has not chosen a group yet.

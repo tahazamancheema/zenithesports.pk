@@ -4,8 +4,12 @@ import { refresh } from 'next/cache'
 import { consume, RateLimitError } from '@/server/rate-limit'
 import { assertSameOrigin, ipHash, OriginError } from '@/server/request'
 import {
+  createQrTeam,
   endAdminSession,
   isAdmin,
+  normalizePhone,
+  qualifyTeams,
+  unqualifyTeam,
   markQrWhatsAppSent,
   markWhatsAppSent,
   startAdminSession,
@@ -74,4 +78,57 @@ export async function zlsQrUnmarkSent(teamId: number): Promise<boolean> {
   if (!Number.isInteger(teamId) || teamId < 1) return false
   await unmarkQrWhatsAppSent(teamId)
   return true
+}
+
+/** Qualifiers Round: mark first-round teams as qualified (they keep their key). */
+export async function zlsQrQualify(ids: number[]): Promise<{ added: number } | { error: string }> {
+  await assertSameOrigin()
+  if (!(await isAdmin())) return { error: 'Your admin session has expired. Reload and sign in again.' }
+  const clean = [...new Set(ids)].filter((n) => Number.isInteger(n) && n > 0).slice(0, 200)
+  const added = await qualifyTeams(clean)
+  refresh()
+  return { added }
+}
+
+/** Qualifiers Round: take a team off the list (only before it has chosen a group). */
+export async function zlsQrUnqualify(id: number): Promise<{ ok: boolean; error?: string }> {
+  await assertSameOrigin()
+  if (!(await isAdmin())) return { ok: false, error: 'Your admin session has expired. Reload and sign in again.' }
+  if (!Number.isInteger(id) || id < 1) return { ok: false }
+  const ok = await unqualifyTeam(id)
+  refresh()
+  return ok ? { ok } : { ok, error: 'That team has already chosen a group, so it stays on the list.' }
+}
+
+export type ZlsCreateState = {
+  error?: string
+  values?: { name: string; phone: string; email: string }
+  created?: { id: number; team: string; key: string; wa: string | null }
+}
+
+/** Qualifiers Round: create a brand-new team with a fresh random key and add it to the list. */
+export async function zlsQrCreateTeam(_: ZlsCreateState, fd: FormData): Promise<ZlsCreateState> {
+  const values = {
+    name: String(fd.get('name') ?? '').trim().slice(0, 120),
+    phone: String(fd.get('phone') ?? '').trim().slice(0, 30),
+    email: String(fd.get('email') ?? '').trim().slice(0, 200),
+  }
+  try {
+    await assertSameOrigin()
+    if (!(await isAdmin())) return { error: 'Your admin session has expired. Reload and sign in again.', values }
+    if (values.name.length < 2) return { error: 'Enter the team name.', values }
+    const phone = values.phone ? normalizePhone(values.phone) : null
+    if (values.phone && !phone) return { error: 'That WhatsApp number does not look right. Use e.g. 0300 1234567 or +92 300 1234567.', values }
+    if (values.email && !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(values.email)) return { error: 'That email does not look right (or leave it empty).', values }
+    const ip = await ipHash()
+    await consume(`zls-admin-create:${ip}`, 40, 3600)
+    const created = await createQrTeam(values.name, phone, values.email || null)
+    refresh()
+    return { created }
+  } catch (e) {
+    if (e instanceof RateLimitError) return { error: 'Too many teams created in a short time. Wait a while and try again.', values }
+    if (e instanceof OriginError) return { error: e.message, values }
+    console.error('zls create team failed', e instanceof Error ? e.message : e)
+    return { error: 'Could not create the team. Try again in a minute.', values }
+  }
 }

@@ -1,10 +1,10 @@
 import 'server-only'
-import { createDecipheriv, createHash } from 'node:crypto'
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomInt } from 'node:crypto'
 import { cookies } from 'next/headers'
 import { hmac, safeEqual } from '../crypto'
 import { db } from '../db'
 import { env, isProd } from '../env'
-import { upper } from './zls'
+import { hashKey, upper } from './zls'
 
 /**
  * Zenith Legion Series — admin send page (/admin/zls-links).
@@ -97,6 +97,34 @@ function decryptKey(enc: string | null): string | null {
 }
 
 export const keysConfigured = () => Boolean(env.ZLS_KEY_SECRET)
+
+function encryptKey(plain: string): string {
+  if (!env.ZLS_KEY_SECRET) throw new Error('ZLS_KEY_SECRET is not set')
+  const key = createHash('sha256').update(env.ZLS_KEY_SECRET).digest()
+  const iv = randomBytes(12)
+  const c = createCipheriv('aes-256-gcm', key, iv)
+  const ct = Buffer.concat([c.update(plain, 'utf8'), c.final()])
+  return Buffer.concat([iv, c.getAuthTag(), ct]).toString('base64url')
+}
+
+const KEY_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
+
+/** A fresh random key in the canonical ZLS-XXXX-XXXX form (crypto-random, no look-alike characters). */
+function generateKey() {
+  const body = Array.from({ length: 8 }, () => KEY_ALPHABET[randomInt(KEY_ALPHABET.length)]).join('')
+  return `ZLS-${body.slice(0, 4)}-${body.slice(4)}`
+}
+
+/** Pakistani numbers in any common form (0300 1234567, 92300…, +92 300-…) → +92300…; others need a leading +. */
+export function normalizePhone(input: string): string | null {
+  const d = input.replace(/[\s\-().]/g, '')
+  let out: string
+  if (/^03\d{9}$/.test(d)) out = `+92${d.slice(1)}`
+  else if (/^923\d{9}$/.test(d)) out = `+${d}`
+  else if (/^00\d{10,15}$/.test(d)) out = `+${d.slice(2)}`
+  else out = d
+  return /^\+\d{10,15}$/.test(out) ? out : null
+}
 
 // ─── data ────────────────────────────────────────────────────────────────────
 
@@ -252,4 +280,64 @@ export async function markQrWhatsAppSent(teamId: number, by: string) {
 
 export async function unmarkQrWhatsAppSent(teamId: number) {
   await db()`update zenith.zls_qr_teams set wa_sent_at = null, wa_sent_by = null where team_id = ${teamId}`
+}
+
+/** First-round teams that are not on the Qualifiers Round list yet (to mark as qualified). */
+export type QrCandidate = { id: number; team: string; group: string | null }
+
+export async function qrCandidates(): Promise<QrCandidate[]> {
+  const rows = await db()<{ id: number; teamName: string; groupName: string | null; scheduleLabel: string | null }[]>`
+    select t.id, t.team_name, g.name as group_name, g.schedule_label
+      from zenith.zls_teams t
+      left join zenith.zls_groups g on g.id = t.group_id
+     where not exists (select 1 from zenith.zls_qr_teams q where q.team_id = t.id)
+     order by g.starts_at nulls last, t.group_id nulls last, t.team_name
+  `
+  return rows.map((r) => ({ id: r.id, team: upper(r.teamName), group: r.groupName ? `${r.groupName} · ${r.scheduleLabel}` : null }))
+}
+
+/** Adds first-round teams to the Qualifiers Round list. Teams keep their existing key. */
+export async function qualifyTeams(ids: number[]) {
+  if (ids.length === 0) return 0
+  const rows = await db()`
+    insert into zenith.zls_qr_teams (team_id)
+    select id from zenith.zls_teams where id = any(${ids}::int[])
+    on conflict do nothing
+    returning team_id
+  `
+  return rows.length
+}
+
+/** Takes a team off the list, only while it has not chosen a group (the database blocks the rest). */
+export async function unqualifyTeam(id: number) {
+  const rows = await db()`delete from zenith.zls_qr_teams where team_id = ${id} and group_id is null returning team_id`
+  return rows.length > 0
+}
+
+/**
+ * Creates a brand-new team straight into the Qualifiers Round with a fresh
+ * random key (stored only as a hash plus the encrypted copy shown here).
+ */
+export async function createQrTeam(name: string, phone: string | null, email: string | null) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const key = generateKey()
+    try {
+      const id = await db().begin(async (tx) => {
+        await tx`lock table zenith.zls_teams in share row exclusive mode`
+        const [{ next }] = await tx<{ next: number }[]>`select coalesce(max(id), 0) + 1 as next from zenith.zls_teams`
+        await tx`
+          insert into zenith.zls_teams (id, team_name, phone, email, key_hash, key_enc)
+          values (${next}, ${name}, ${phone}, ${email}, ${hashKey(key)}, ${encryptKey(key)})
+        `
+        await tx`insert into zenith.zls_qr_teams (team_id) values (${next})`
+        return next
+      })
+      return { id, team: upper(name), key, wa: phone ? phone.slice(1) : null }
+    } catch (e) {
+      // A key collision (one in ~850 billion) just retries with a new key.
+      if (e instanceof Error && 'constraint_name' in e && (e as { constraint_name?: string }).constraint_name === 'zls_teams_key_hash_key') continue
+      throw e
+    }
+  }
+  throw new Error('Could not generate a unique key')
 }
