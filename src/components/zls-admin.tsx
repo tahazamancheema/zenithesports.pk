@@ -28,7 +28,7 @@ export function qrWaMessage(team: string, key: string) {
     '3. Pick one, confirm, then join your group’s WhatsApp',
     '',
     '⚠️ Your choice is FINAL — it cannot be changed later.',
-    '⏳ Each group has only 12 slots. When a group is full it closes.',
+    '⏳ Each group has only 14 slots. When a group is full it closes.',
     '🔒 Don’t share your key. Anyone who has it can choose a group for your team.',
     '',
     '— Zenith Esports',
