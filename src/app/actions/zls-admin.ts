@@ -3,7 +3,9 @@
 import { refresh } from 'next/cache'
 import { consume, RateLimitError } from '@/server/rate-limit'
 import { assertSameOrigin, ipHash, OriginError } from '@/server/request'
-import { isZlsStage, type ZlsStage } from '@/lib/zls-stages'
+import { isZlsStage, type ZlsRound, type ZlsStage } from '@/lib/zls-stages'
+import { normalizeWhatsAppUrl, parsePktLocal, scheduleLabelFor } from '@/lib/zls-schedule'
+import { addGroup, deleteGroup, setAdminEmail, setRoundOpen, updateGroup, type GroupInput, type ScheduleResult } from '@/server/services/zls-schedule'
 import {
   createQrTeam,
   createStageTeam,
@@ -205,4 +207,131 @@ export async function zlsMoveTeam(round: 'first' | 'qr' | ZlsStage, teamId: numb
   if (r === 'full') return { ok: false, error: 'That group is full. Move someone out first or pick another group.' }
   if (r === 'no_group') return { ok: false, error: 'That group does not exist.' }
   return { ok: false, error: 'That team is not in this round.' }
+}
+
+// ─── schedule & settings ─────────────────────────────────────────────────────
+
+export type ZlsScheduleState = { error?: string; ok?: string }
+
+const ROUNDS: readonly ZlsRound[] = ['first', 'qr', 'qf', 'sf', 'gf']
+const isRound = (v: unknown): v is ZlsRound => typeof v === 'string' && (ROUNDS as readonly string[]).includes(v)
+
+async function adminGuard(): Promise<string | null> {
+  await assertSameOrigin()
+  if (!(await isAdmin())) return 'Your admin session has expired. Reload and sign in again.'
+  return null
+}
+
+function groupInput(fd: FormData, round: ZlsRound): { value?: GroupInput; error?: string } {
+  const name = String(fd.get('name') ?? '').trim().slice(0, 60)
+  if (name.length < 1) return { error: 'Enter the group name, e.g. QF-1.' }
+  const startsRaw = String(fd.get('startsAt') ?? '').trim()
+  const startsAt = startsRaw ? parsePktLocal(startsRaw) : null
+  if (startsRaw && !startsAt) return { error: 'The date and time do not look right.' }
+  let scheduleLabel = String(fd.get('scheduleLabel') ?? '').trim().slice(0, 80)
+  if (!scheduleLabel) {
+    if (!startsAt) return { error: 'Enter a date and time, or a schedule text.' }
+    scheduleLabel = scheduleLabelFor(startsAt)
+  }
+  const whatsappUrl = normalizeWhatsAppUrl(String(fd.get('whatsappUrl') ?? ''))
+  if (!whatsappUrl) return { error: 'The WhatsApp link should look like https://chat.whatsapp.com/AbCdEf123…' }
+  const capacity = Number(fd.get('capacity'))
+  if (!Number.isInteger(capacity) || capacity < 1 || capacity > 100) return { error: 'Teams per group must be a whole number from 1 to 100.' }
+  let firstSlot: number | null = null
+  if (round !== 'first') {
+    const raw = String(fd.get('firstSlot') ?? '').trim()
+    if (raw) {
+      firstSlot = Number(raw)
+      if (!Number.isInteger(firstSlot) || firstSlot < 1 || firstSlot > 99) return { error: 'The first slot must be a whole number from 1 to 99.' }
+      if (firstSlot + capacity - 1 > 100) return { error: 'The first slot plus the teams per group goes past slot 100.' }
+    }
+  }
+  return { value: { name, scheduleLabel, startsAt, whatsappUrl, capacity, firstSlot } }
+}
+
+const RESULT_TEXT: Record<Exclude<ScheduleResult, 'ok'>, string> = {
+  not_found: 'That group no longer exists. Reload the page.',
+  below_teams: 'Teams per group cannot be lower than the number of teams already in the group.',
+  has_teams: 'Teams have already chosen this group, so it cannot be deleted. Move them to another group first.',
+  slot_locked: 'Teams are already in this group, so its first slot cannot change.',
+  exists: 'A group with that number already exists. Reload the page.',
+  invalid: 'Those values were not accepted. Check the link, the numbers and the dates.',
+}
+
+async function scheduleAction(run: () => Promise<ZlsScheduleState>): Promise<ZlsScheduleState> {
+  try {
+    const denied = await adminGuard()
+    if (denied) return { error: denied }
+    const ip = await ipHash()
+    await consume(`zls-admin-schedule:${ip}`, 120, 3600)
+    const r = await run()
+    if (r.ok) refresh()
+    return r
+  } catch (e) {
+    if (e instanceof RateLimitError) return { error: 'Too many changes in a short time. Wait a while and try again.' }
+    if (e instanceof OriginError) return { error: e.message }
+    console.error('zls schedule change failed', e instanceof Error ? e.message : e)
+    return { error: 'Could not save. Try again in a minute.' }
+  }
+}
+
+/** Edits one group's name, date, schedule text, WhatsApp link, size and first slot. */
+export async function zlsUpdateGroup(_: ZlsScheduleState, fd: FormData): Promise<ZlsScheduleState> {
+  return scheduleAction(async () => {
+    const round = fd.get('round')
+    const id = Number(fd.get('id'))
+    if (!isRound(round) || !Number.isInteger(id) || id < 1) return { error: 'Unknown group.' }
+    const v = groupInput(fd, round)
+    if (!v.value) return { error: v.error }
+    const r = await updateGroup(round, id, v.value)
+    return r === 'ok' ? { ok: `Saved ${v.value.name}.` } : { error: RESULT_TEXT[r] }
+  })
+}
+
+/** Adds a new group to a round. */
+export async function zlsAddGroup(_: ZlsScheduleState, fd: FormData): Promise<ZlsScheduleState> {
+  return scheduleAction(async () => {
+    const round = fd.get('round')
+    if (!isRound(round)) return { error: 'Unknown round.' }
+    const v = groupInput(fd, round)
+    if (!v.value) return { error: v.error }
+    const r = await addGroup(round, v.value)
+    return r.result === 'ok' ? { ok: `Added ${v.value.name}.` } : { error: RESULT_TEXT[r.result] }
+  })
+}
+
+/** Deletes a group that no team has chosen yet. */
+export async function zlsDeleteGroup(_: ZlsScheduleState, fd: FormData): Promise<ZlsScheduleState> {
+  return scheduleAction(async () => {
+    const round = fd.get('round')
+    const id = Number(fd.get('id'))
+    if (!isRound(round) || !Number.isInteger(id) || id < 1) return { error: 'Unknown group.' }
+    if (fd.get('confirm') !== 'yes') return { error: 'Tick the box to confirm the delete.' }
+    const r = await deleteGroup(round, id)
+    return r === 'ok' ? { ok: 'Group deleted.' } : { error: RESULT_TEXT[r] }
+  })
+}
+
+/** Opens or closes group selection for a round, with an optional automatic closing time. */
+export async function zlsSetRoundOpen(_: ZlsScheduleState, fd: FormData): Promise<ZlsScheduleState> {
+  return scheduleAction(async () => {
+    const round = fd.get('round')
+    if (!isRound(round)) return { error: 'Unknown round.' }
+    const open = fd.get('open') === 'yes'
+    const raw = String(fd.get('closesAt') ?? '').trim()
+    const closesAt = raw ? parsePktLocal(raw) : null
+    if (raw && !closesAt) return { error: 'The closing time does not look right.' }
+    await setRoundOpen(round, open, closesAt)
+    return { ok: open ? 'Group selection is open.' : 'Group selection is closed.' }
+  })
+}
+
+/** Where "group is full" emails go. */
+export async function zlsSetAdminEmail(_: ZlsScheduleState, fd: FormData): Promise<ZlsScheduleState> {
+  return scheduleAction(async () => {
+    const email = String(fd.get('email') ?? '').trim().slice(0, 200)
+    if (email && !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(email)) return { error: 'That email does not look right (or leave it empty).' }
+    await setAdminEmail(email || null)
+    return { ok: email ? 'Alert email saved.' : 'Alert email removed.' }
+  })
 }

@@ -3,7 +3,7 @@ import type { ConsoleSurface } from '@/lib/permissions'
 import { can, canAny, SURFACE_GATE, type Permission } from '@/lib/permissions'
 import { navFor } from '@/config/admin-nav'
 import { getStaff, requirePage } from '@/server/auth/session'
-import { consoleBase } from '@/server/console-base'
+import { consoleBase, consoleHome } from '@/server/console-base'
 import { liveStream, type Topic } from '@/server/realtime'
 import { AuthPage } from './auth-page'
 import { signOutAction } from '@/app/actions/auth'
@@ -16,7 +16,7 @@ import { ConsoleShell, type ConsoleNav } from './shell'
 export async function ConsoleLogin({ surface, denied, signedOut }: { surface: ConsoleSurface; denied?: boolean; signedOut?: boolean }) {
   const staff = await getStaff(surface)
   const base = await consoleBase()
-  if (staff && can(staff.roles, SURFACE_GATE[surface]) && !denied) redirect(base)
+  if (staff && can(staff.roles, SURFACE_GATE[surface]) && !denied) redirect(await consoleHome())
   const sso = supabaseConfigured()
   const account = sso ? await getAccount() : null
   const here = `${base}/login`
@@ -87,7 +87,7 @@ export async function AdminFrame({ children }: { children: React.ReactNode }) {
 export async function adminPage(...permissions: Permission[]) {
   const base = await consoleBase()
   const staff = await requirePage('hq', { base })
-  if (!canAny(staff.roles, permissions)) redirect(`${base}?denied=1`)
+  if (!canAny(staff.roles, permissions)) redirect(`${base}/console?denied=1`)
   return staff
 }
 

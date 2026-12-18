@@ -107,7 +107,7 @@ export async function requirePage(
   if (!staff) redirect(`${opts.base}/login`)
   if (!can(staff.roles, SURFACE_GATE[surface])) redirect(`${opts.base}/login?denied=1`)
   if (staff.mustChangePassword && !opts.allowPasswordChange) redirect(`${opts.base}/password`)
-  if (opts.permission && !can(staff.roles, opts.permission)) redirect(`${opts.base}?denied=1`)
+  if (opts.permission && !can(staff.roles, opts.permission)) redirect(`${opts.base}/console?denied=1`)
   return staff
 }
 

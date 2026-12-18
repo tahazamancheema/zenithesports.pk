@@ -7,7 +7,7 @@ import { failure, type ActionState } from '@/server/action-guard'
 import { getAccount, getVerifiedAccount, localAuthEnabled, localSignIn, markActive, safeNext, signOutEverywhere, supabaseConfigured, supabaseServer } from '@/server/auth/account'
 import { googleAuthUrl, googleDirect } from '@/server/auth/google'
 import { enterWithAccount } from '@/server/auth/session'
-import { consoleBase } from '@/server/console-base'
+import { consoleHome } from '@/server/console-base'
 import { env } from '@/server/env'
 import { consume } from '@/server/rate-limit'
 import { assertSameOrigin, ipHash } from '@/server/request'
@@ -156,5 +156,5 @@ export async function consoleEnterAction(_: ActionState, fd: FormData): Promise<
   } catch (e) {
     return failure(e)
   }
-  redirect(await consoleBase())
+  redirect(await consoleHome())
 }

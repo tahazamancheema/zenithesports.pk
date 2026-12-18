@@ -29,7 +29,7 @@ export function ZlsQrManage(props: { candidates: QrCandidate[]; removable: { id:
 }
 
 /**
- * Qualified-team list management on /admin/zls-links?round=qr|qf|sf|gf:
+ * Qualified-team list management on /admin?round=qr|qf|sf|gf:
  * add teams that already have a key (they keep it), create a brand-new team
  * with a fresh key, or take a team off the list before it has chosen a group.
  */

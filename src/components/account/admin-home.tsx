@@ -25,7 +25,7 @@ export async function AdminHome({ staff, adminHref }: { staff: StaffProfile; adm
           </div>
           <p className="mt-3 text-[14px] text-fg-2">{sections.map((g) => g.title).join(' · ')}</p>
         </div>
-        <a href={adminHref} className="btn btn-primary">
+        <a href={`${adminHref}/console`} className="btn btn-primary">
           Open the admin panel <span className="arrow">→</span>
         </a>
       </div>

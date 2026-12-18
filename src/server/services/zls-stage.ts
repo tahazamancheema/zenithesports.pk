@@ -93,7 +93,7 @@ async function notifyIfFull(stage: ZlsStage, groupId: number) {
     channel: 'email',
     recipient: g.adminEmail,
     subject: `Zenith Legion Series ${STAGE_INFO[stage].name}: ${g.name} is full (${g.capacity}/${g.capacity})`,
-    body: `${g.name} — ${g.scheduleLabel}\n\nSlot list:\n${list}\n\nAll groups: www.zenithesports.pk/admin/zls-links?round=${stage}`,
+    body: `${g.name} — ${g.scheduleLabel}\n\nSlot list:\n${list}\n\nAll groups: www.zenithesports.pk/admin?round=${stage}`,
   })
   return true
 }

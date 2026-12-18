@@ -8,7 +8,7 @@ import { env, isProd } from '../env'
 import { hashKey, upper } from './zls'
 
 /**
- * Zenith Legion Series — admin send page (/admin/zls-links).
+ * Zenith Legion Series — admin send page (/admin).
  *
  * Access uses the ZenithHisaab password: it is checked against the same
  * Supabase Auth account the Hisaab ledger signs in with (public/hisaab/admin/
@@ -24,7 +24,7 @@ const HISAAB_ANON_KEY =
 const HISAAB_LOGIN_EMAIL = 'hisaab@zenithesports.pk'
 
 const COOKIE = 'zls_admin'
-const COOKIE_PATH = '/admin/zls-links'
+const COOKIE_PATH = '/admin'
 const SESSION_SECONDS = 12 * 3600
 
 export async function verifyHisaabPassword(password: string): Promise<boolean> {

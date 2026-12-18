@@ -99,9 +99,9 @@ Migrations are additive and checksummed; add new files rather than editing appli
 - Qualified teams keep their first-round key. Only teams listed in `zenith.zls_qr_teams` can pick a group; any other key gets "not on the qualified list".
 - Add each day's qualified teams (as `zenith_app`): `insert into zenith.zls_qr_teams (team_id) values (…) on conflict do nothing;`
 - 7 groups (`zenith.zls_qr_groups`), 14 teams each, slots numbered from 5 (`first_slot`). Open/close with `zls_settings.qr_is_open` / `qr_closes_at`.
-- Admin: `/admin/zls-links?round=qr` lists qualified teams with WhatsApp buttons and slot lists (names only, no numbers).
-- Admins can manage the qualified list themselves on `/admin/zls-links?round=qr`: mark first-round teams as qualified, create a new team (random key generated and encrypted server-side), or remove a team that has not chosen a group yet.
-- Admins can change a team's group (or take it out of its group) from the Group column on `/admin/zls-links`, in either round. Capacity is still enforced; in the Qualifiers Round the team gets the lowest free slot.
+- Admin: `/admin?round=qr` lists qualified teams with WhatsApp buttons and slot lists (names only, no numbers).
+- Admins can manage the qualified list themselves on `/admin?round=qr`: mark first-round teams as qualified, create a new team (random key generated and encrypted server-side), or remove a team that has not chosen a group yet.
+- Admins can change a team's group (or take it out of its group) from the Group column on `/admin`, in either round. Capacity is still enforced; in the Qualifiers Round the team gets the lowest free slot.
 
 ### Legion Series — knockout stages (Quarter Finals, Semi Finals, Grand Finals)
 
@@ -110,4 +110,4 @@ Migrations are additive and checksummed; add new files rather than editing appli
 - Groups live in `zenith.zls_stage_groups` (stage, id, name, schedule_label, starts_at, whatsapp_url, capacity). Load them in the Supabase SQL editor (WhatsApp links are never committed; this repository is public).
 - Open/close a stage with `zenith.zls_stages.is_open` / `closes_at`.
 - Grand Finals has one group, so a team on the Grand Finals list is placed straight away when it enters its key.
-- Admin: `/admin/zls-links?round=qf|sf|gf` — add teams from the previous round (or any team that has a key), create a brand-new team with a new key, remove a team that has not chosen yet, WhatsApp buttons and slot lists, group moves.
+- Admin: `/admin?round=qf|sf|gf` — add teams from the previous round (or any team that has a key), create a brand-new team with a new key, remove a team that has not chosen yet, WhatsApp buttons and slot lists, group moves.

@@ -9,7 +9,7 @@ export type AdminNavItem = { to: string; label: string; permissions: Permission[
 export type AdminNavGroup = { title: string | null; items: AdminNavItem[] }
 
 export const ADMIN_NAV: AdminNavGroup[] = [
-  { title: null, items: [{ to: '/', label: 'Overview', permissions: ['admin.access'] }] },
+  { title: null, items: [{ to: '/console', label: 'Overview', permissions: ['admin.access'] }] },
   {
     title: 'Tournaments',
     items: [

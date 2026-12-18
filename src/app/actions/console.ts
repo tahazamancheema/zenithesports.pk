@@ -7,7 +7,7 @@ import { ROLES, type ConsoleSurface, type Permission, type Role } from '@/lib/pe
 import { REGISTRATION_STATUSES, type RegistrationStatus } from '@/lib/tournament'
 import { failure, type ActionState } from '@/server/action-guard'
 import { AuthError, actorOf, getStaff, login, logout, requireStaff, type Staff } from '@/server/auth/session'
-import { consoleBase } from '@/server/console-base'
+import { consoleBase, consoleHome } from '@/server/console-base'
 import { UploadError } from '@/server/files'
 import { deliverPending } from '@/server/notify'
 import { OriginError, assertSameOrigin } from '@/server/request'
@@ -67,7 +67,7 @@ export async function loginAction(_: ActionState, fd: FormData): Promise<ActionS
   } catch (e) {
     return failure(e)
   }
-  redirect(await consoleBase())
+  redirect(await consoleHome())
 }
 
 export async function logoutAction(fd: FormData) {
@@ -91,7 +91,7 @@ export async function changePasswordAction(_: ActionState, fd: FormData): Promis
   } catch (e) {
     return failure(e)
   }
-  redirect(await consoleBase())
+  redirect(await consoleHome())
 }
 
 // ─── registrations console ──────────────────────────────────────────────────
