@@ -1,7 +1,19 @@
 'use client'
 
 import { useActionState, useMemo, useState } from 'react'
-import { zlsAdminLogin, zlsAdminLogout, zlsMarkSent, zlsMoveTeam, zlsQrMarkSent, zlsQrUnmarkSent, zlsUnmarkSent, type ZlsLoginState } from '@/app/actions/zls-admin'
+import {
+  zlsAdminLogin,
+  zlsAdminLogout,
+  zlsMarkSent,
+  zlsMoveTeam,
+  zlsQrMarkSent,
+  zlsQrUnmarkSent,
+  zlsStageMarkSent,
+  zlsStageUnmarkSent,
+  zlsUnmarkSent,
+  type ZlsLoginState,
+} from '@/app/actions/zls-admin'
+import { ROUND_NAME, STAGE_INFO, type ZlsRound, type ZlsStage } from '@/lib/zls-stages'
 import type { AdminGroup, AdminTeam } from '@/server/services/zls-admin'
 import { SubmitButton } from './form'
 
@@ -9,7 +21,42 @@ const PORTAL = 'https://www.zenithesports.pk/zenithlegionseries'
 const QR_PORTAL = 'https://www.zenithesports.pk/zenithlegionseries/qualifiersround'
 const ADMINS = ['Admin 1', 'Admin 2', 'Admin 3', 'Admin 4', 'Admin 5']
 
-export type ZlsRound = 'first' | 'qr'
+export type { ZlsRound }
+
+/** Knockout stage invite (Quarter Finals, Semi Finals, Grand Finals): same key as before. */
+export function stageWaMessage(stage: ZlsStage, team: string, key: string, capacity?: number) {
+  const s = STAGE_INFO[stage]
+  const steps = s.single
+    ? ['1. Open the link and enter your team key', '2. You are placed in the Grand Finals lobby straight away', '3. Join the Grand Finals WhatsApp group from the page']
+    : [
+        '1. Open the link and enter your team key',
+        '2. Look at the groups — each plays on its own date at 10:40 PM, and you can see which teams are already in each',
+        '3. Pick one, confirm, then join your group’s WhatsApp',
+      ]
+  const rules = s.single
+    ? ['🔒 Don’t share your key. Anyone who has it can use your team’s slot.']
+    : [
+        '⚠️ Your choice is FINAL — it cannot be changed later.',
+        ...(capacity ? [`⏳ Each group has only ${capacity} slots. When a group is full it closes.`] : []),
+        '🔒 Don’t share your key. Anyone who has it can choose a group for your team.',
+      ]
+  return [
+    `*Zenith Legion Series — ${s.name}* 🏆`,
+    '',
+    `Congratulations *${team}*, you have reached the ${s.name}!`,
+    `Your team key (same as before): *${key}*`,
+    '',
+    s.single ? `Get your ${s.name} slot here:` : `Choose your ${s.name} group here:`,
+    `https://www.zenithesports.pk${s.path}`,
+    '',
+    '*How it works:*',
+    ...steps,
+    '',
+    ...rules,
+    '',
+    '— Zenith Esports',
+  ].join('\n')
+}
 
 /** Qualifiers Round invite: same key as the first round, qualified teams only. */
 export function qrWaMessage(team: string, key: string) {
@@ -94,9 +141,12 @@ export function ZlsAdminBoard({
   round?: ZlsRound
 }) {
   const qr = round === 'qr'
-  const message = qr ? qrWaMessage : waMessage
-  const mark = qr ? zlsQrMarkSent : zlsMarkSent
-  const unmark = qr ? zlsQrUnmarkSent : zlsUnmarkSent
+  const stage = round !== 'first' && round !== 'qr' ? round : null
+  const capacity = groups[0]?.capacity
+  const message = stage ? (team: string, key: string) => stageWaMessage(stage, team, key, capacity) : qr ? qrWaMessage : waMessage
+  const mark = stage ? (id: number, by: string) => zlsStageMarkSent(stage, id, by) : qr ? zlsQrMarkSent : zlsMarkSent
+  const unmark = stage ? (id: number) => zlsStageUnmarkSent(stage, id) : qr ? zlsQrUnmarkSent : zlsUnmarkSent
+  const later = round !== 'first'
   const [admin, setAdmin] = useState(0) // 0 = everyone's list, 1..5 = that admin's share
   const [filter, setFilter] = useState<Filter>('all')
   const [q, setQ] = useState('')
@@ -148,10 +198,10 @@ export function ZlsAdminBoard({
     <div className="grid gap-10">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="t-label">Zenith Legion Series{qr ? ' · Qualifiers Round' : ''}</p>
-          <h1 className="t-display mt-2 text-2xl">{qr ? 'Qualified teams & slot lists' : 'Send keys & slot lists'}</h1>
+          <p className="t-label">Zenith Legion Series{later ? ` · ${ROUND_NAME[round]}` : ''}</p>
+          <h1 className="t-display mt-2 text-2xl">{later ? 'Qualified teams & slot lists' : 'Send keys & slot lists'}</h1>
           <p className="mt-2 text-sm text-fg-2">
-            {teams.length} {qr ? 'qualified ' : ''}teams · WhatsApp opened for {totalSent} · {chosen} have chosen a group · selection is{' '}
+            {teams.length} {later ? 'qualified ' : ''}teams · WhatsApp opened for {totalSent} · {chosen} have chosen a group · selection is{' '}
             <strong className={open ? 'text-[#25D366]' : 'text-bad'}>{open ? 'OPEN' : 'CLOSED'}</strong>
           </p>
         </div>
@@ -170,7 +220,7 @@ export function ZlsAdminBoard({
       <section>
         <h2 className="t-label mb-4">Groups</h2>
         {groups.length === 0 ? (
-          <p className="text-sm text-fg-3">No groups set up yet.</p>
+          <p className="text-sm text-fg-3">No groups set up yet. Groups and their WhatsApp links are loaded in the Supabase SQL editor (see RUNBOOK).</p>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {groups.map((g) => {

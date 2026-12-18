@@ -1,10 +1,13 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { ZlsAdminBoard, ZlsAdminLogin } from '@/components/zls-admin'
-import { ZlsQrManage } from '@/components/zls-qr-manage'
-import { adminData, isAdmin, keysConfigured, qrAdminData, qrCandidates } from '@/server/services/zls-admin'
+import { ZlsRoundManage } from '@/components/zls-qr-manage'
+import { isZlsStage, ROUND_NAME, type ZlsRound } from '@/lib/zls-stages'
+import { adminData, isAdmin, keysConfigured, qrAdminData, qrCandidates, stageAdminData, stageCandidates } from '@/server/services/zls-admin'
 
 export const metadata: Metadata = { title: 'Legion Series — send keys', robots: { index: false, follow: false } }
+
+const ROUNDS: ZlsRound[] = ['first', 'qr', 'qf', 'sf', 'gf']
 
 export default async function ZlsLinksPage({ searchParams }: { searchParams: Promise<{ round?: string }> }) {
   if (!(await isAdmin())) {
@@ -14,26 +17,32 @@ export default async function ZlsLinksPage({ searchParams }: { searchParams: Pro
       </main>
     )
   }
-  const qr = (await searchParams).round === 'qr'
-  const data = qr ? await qrAdminData() : await adminData()
-  const candidates = qr ? await qrCandidates() : []
+  const param = (await searchParams).round
+  const round: ZlsRound = param === 'qr' || isZlsStage(param) ? param : 'first'
+  const data = round === 'first' ? await adminData() : round === 'qr' ? await qrAdminData() : await stageAdminData(round)
+  const candidates = round === 'first' ? [] : round === 'qr' ? await qrCandidates() : await stageCandidates(round)
   const tab = (on: boolean) => `rounded-full px-4 py-1.5 text-sm ${on ? 'bg-[#d9b25f] font-semibold text-black' : 'border border-line text-fg-2 hover:text-fg'}`
   return (
     <main className="mx-auto max-w-7xl px-4 py-10 sm:px-8">
       <nav className="mb-8 flex flex-wrap gap-2" aria-label="Round">
-        <Link href="/admin/zls-links" className={tab(!qr)} aria-current={!qr ? 'page' : undefined}>
-          Qualifiers (first round)
-        </Link>
-        <Link href="/admin/zls-links?round=qr" className={tab(qr)} aria-current={qr ? 'page' : undefined}>
-          Qualifiers Round
-        </Link>
+        {ROUNDS.map((r) => (
+          <Link key={r} href={r === 'first' ? '/admin/zls-links' : `/admin/zls-links?round=${r}`} className={tab(r === round)} aria-current={r === round ? 'page' : undefined}>
+            {ROUND_NAME[r]}
+          </Link>
+        ))}
       </nav>
-      {qr && (
+      {round !== 'first' && (
         <div className="mb-10">
-          <ZlsQrManage candidates={candidates} removable={data.teams.filter((t) => t.groupId === null).map((t) => ({ id: t.id, team: t.team }))} />
+          <ZlsRoundManage
+            key={round}
+            round={round}
+            candidates={candidates}
+            capacity={data.groups[0]?.capacity}
+            removable={data.teams.filter((t) => t.groupId === null).map((t) => ({ id: t.id, team: t.team }))}
+          />
         </div>
       )}
-      <ZlsAdminBoard key={qr ? 'qr' : 'first'} teams={data.teams} groups={data.groups} open={data.open} keysReady={keysConfigured()} round={qr ? 'qr' : 'first'} />
+      <ZlsAdminBoard key={round} teams={data.teams} groups={data.groups} open={data.open} keysReady={keysConfigured()} round={round} />
     </main>
   )
 }

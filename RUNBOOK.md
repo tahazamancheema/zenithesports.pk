@@ -102,3 +102,12 @@ Migrations are additive and checksummed; add new files rather than editing appli
 - Admin: `/admin/zls-links?round=qr` lists qualified teams with WhatsApp buttons and slot lists (names only, no numbers).
 - Admins can manage the qualified list themselves on `/admin/zls-links?round=qr`: mark first-round teams as qualified, create a new team (random key generated and encrypted server-side), or remove a team that has not chosen a group yet.
 - Admins can change a team's group (or take it out of its group) from the Group column on `/admin/zls-links`, in either round. Capacity is still enforced; in the Qualifiers Round the team gets the lowest free slot.
+
+### Legion Series — knockout stages (Quarter Finals, Semi Finals, Grand Finals)
+
+- Pages: `/zenithlegionseries/quarterfinals`, `/zenithlegionseries/semifinals`, `/zenithlegionseries/grandfinals`. Stage codes `qf`, `sf`, `gf`.
+- Same rules as the Qualifiers Round: teams keep the key they already have; only teams on a stage's list (`zenith.zls_stage_teams`) can pick a group there; the choice is final; slots start at the group's `first_slot` (5).
+- Groups live in `zenith.zls_stage_groups` (stage, id, name, schedule_label, starts_at, whatsapp_url, capacity). Load them in the Supabase SQL editor (WhatsApp links are never committed; this repository is public).
+- Open/close a stage with `zenith.zls_stages.is_open` / `closes_at`.
+- Grand Finals has one group, so a team on the Grand Finals list is placed straight away when it enters its key.
+- Admin: `/admin/zls-links?round=qf|sf|gf` — add teams from the previous round (or any team that has a key), create a brand-new team with a new key, remove a team that has not chosen yet, WhatsApp buttons and slot lists, group moves.

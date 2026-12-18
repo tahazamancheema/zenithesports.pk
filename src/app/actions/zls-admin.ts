@@ -3,8 +3,14 @@
 import { refresh } from 'next/cache'
 import { consume, RateLimitError } from '@/server/rate-limit'
 import { assertSameOrigin, ipHash, OriginError } from '@/server/request'
+import { isZlsStage, type ZlsStage } from '@/lib/zls-stages'
 import {
   createQrTeam,
+  createStageTeam,
+  markStageWhatsAppSent,
+  qualifyStageTeams,
+  unmarkStageWhatsAppSent,
+  unqualifyStageTeam,
   endAdminSession,
   isAdmin,
   normalizePhone,
@@ -109,6 +115,19 @@ export type ZlsCreateState = {
 
 /** Qualifiers Round: create a brand-new team with a fresh random key and add it to the list. */
 export async function zlsQrCreateTeam(_: ZlsCreateState, fd: FormData): Promise<ZlsCreateState> {
+  return createTeam(fd, (name, phone, email) => createQrTeam(name, phone, email))
+}
+
+/** Knockout stage: create a brand-new team with a fresh random key and add it to that stage's list. */
+export async function zlsStageCreateTeam(stage: ZlsStage, _: ZlsCreateState, fd: FormData): Promise<ZlsCreateState> {
+  if (!isZlsStage(stage)) return { error: 'Unknown round.' }
+  return createTeam(fd, (name, phone, email) => createStageTeam(stage, name, phone, email))
+}
+
+async function createTeam(
+  fd: FormData,
+  create: (name: string, phone: string | null, email: string | null) => Promise<NonNullable<ZlsCreateState['created']>>,
+): Promise<ZlsCreateState> {
   const values = {
     name: String(fd.get('name') ?? '').trim().slice(0, 120),
     phone: String(fd.get('phone') ?? '').trim().slice(0, 30),
@@ -123,7 +142,7 @@ export async function zlsQrCreateTeam(_: ZlsCreateState, fd: FormData): Promise<
     if (values.email && !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(values.email)) return { error: 'That email does not look right (or leave it empty).', values }
     const ip = await ipHash()
     await consume(`zls-admin-create:${ip}`, 40, 3600)
-    const created = await createQrTeam(values.name, phone, values.email || null)
+    const created = await create(values.name, phone, values.email || null)
     refresh()
     return { created }
   } catch (e) {
@@ -134,11 +153,50 @@ export async function zlsQrCreateTeam(_: ZlsCreateState, fd: FormData): Promise<
   }
 }
 
-/** Staff: change a team's group (or remove it from its group). Capacity still applies. */
-export async function zlsMoveTeam(round: 'first' | 'qr', teamId: number, groupId: number | null): Promise<{ ok: boolean; error?: string }> {
+/** Knockout stage: records that an admin opened the WhatsApp message for a qualified team. */
+export async function zlsStageMarkSent(stage: ZlsStage, teamId: number, by: string): Promise<boolean> {
+  await assertSameOrigin()
+  if (!(await isAdmin())) return false
+  if (!isZlsStage(stage) || !Number.isInteger(teamId) || teamId < 1) return false
+  await markStageWhatsAppSent(stage, teamId, by || 'admin')
+  return true
+}
+
+/** Knockout stage: clears the "sent" mark. */
+export async function zlsStageUnmarkSent(stage: ZlsStage, teamId: number): Promise<boolean> {
+  await assertSameOrigin()
+  if (!(await isAdmin())) return false
+  if (!isZlsStage(stage) || !Number.isInteger(teamId) || teamId < 1) return false
+  await unmarkStageWhatsAppSent(stage, teamId)
+  return true
+}
+
+/** Knockout stage: add existing teams to the stage's list (they keep their key). */
+export async function zlsStageQualify(stage: ZlsStage, ids: number[]): Promise<{ added: number } | { error: string }> {
+  await assertSameOrigin()
+  if (!(await isAdmin())) return { error: 'Your admin session has expired. Reload and sign in again.' }
+  if (!isZlsStage(stage)) return { error: 'Unknown round.' }
+  const clean = [...new Set(ids)].filter((n) => Number.isInteger(n) && n > 0).slice(0, 200)
+  const added = await qualifyStageTeams(stage, clean)
+  refresh()
+  return { added }
+}
+
+/** Knockout stage: take a team off the list (only before it has chosen a group). */
+export async function zlsStageUnqualify(stage: ZlsStage, id: number): Promise<{ ok: boolean; error?: string }> {
   await assertSameOrigin()
   if (!(await isAdmin())) return { ok: false, error: 'Your admin session has expired. Reload and sign in again.' }
-  if (round !== 'first' && round !== 'qr') return { ok: false, error: 'Unknown round.' }
+  if (!isZlsStage(stage) || !Number.isInteger(id) || id < 1) return { ok: false }
+  const ok = await unqualifyStageTeam(stage, id)
+  refresh()
+  return ok ? { ok } : { ok, error: 'That team has already chosen a group, so it stays on the list.' }
+}
+
+/** Staff: change a team's group (or remove it from its group). Capacity still applies. */
+export async function zlsMoveTeam(round: 'first' | 'qr' | ZlsStage, teamId: number, groupId: number | null): Promise<{ ok: boolean; error?: string }> {
+  await assertSameOrigin()
+  if (!(await isAdmin())) return { ok: false, error: 'Your admin session has expired. Reload and sign in again.' }
+  if (round !== 'first' && round !== 'qr' && !isZlsStage(round)) return { ok: false, error: 'Unknown round.' }
   if (!Number.isInteger(teamId) || teamId < 1) return { ok: false, error: 'Unknown team.' }
   if (groupId !== null && (!Number.isInteger(groupId) || groupId < 1 || groupId > 99)) return { ok: false, error: 'Unknown group.' }
   const r = await moveTeam(round, teamId, groupId)

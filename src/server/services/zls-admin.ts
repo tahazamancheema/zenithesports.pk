@@ -1,6 +1,7 @@
 import 'server-only'
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomInt } from 'node:crypto'
 import { cookies } from 'next/headers'
+import { ROUND_NAME, STAGE_INFO, type ZlsStage } from '@/lib/zls-stages'
 import { hmac, safeEqual } from '../crypto'
 import { db } from '../db'
 import { env, isProd } from '../env'
@@ -319,6 +320,10 @@ export async function unqualifyTeam(id: number) {
  * random key (stored only as a hash plus the encrypted copy shown here).
  */
 export async function createQrTeam(name: string, phone: string | null, email: string | null) {
+  return createTeamInto('qr', name, phone, email)
+}
+
+async function createTeamInto(round: 'qr' | { stage: ZlsStage }, name: string, phone: string | null, email: string | null) {
   for (let attempt = 0; attempt < 5; attempt++) {
     const key = generateKey()
     try {
@@ -329,7 +334,8 @@ export async function createQrTeam(name: string, phone: string | null, email: st
           insert into zenith.zls_teams (id, team_name, phone, email, key_hash, key_enc)
           values (${next}, ${name}, ${phone}, ${email}, ${hashKey(key)}, ${encryptKey(key)})
         `
-        await tx`insert into zenith.zls_qr_teams (team_id) values (${next})`
+        if (round === 'qr') await tx`insert into zenith.zls_qr_teams (team_id) values (${next})`
+        else await tx`insert into zenith.zls_stage_teams (stage, team_id) values (${round.stage}, ${next})`
         return next
       })
       return { id, team: upper(name), key, wa: phone ? phone.slice(1) : null }
@@ -348,12 +354,19 @@ export async function createQrTeam(name: string, phone: string | null, email: st
  * the group capacity is still enforced by the database. In the Qualifiers Round the
  * team gets the lowest free slot in its new group.
  */
-export async function moveTeam(round: 'first' | 'qr', teamId: number, groupId: number | null): Promise<'ok' | 'full' | 'no_group' | 'not_found'> {
+export async function moveTeam(round: 'first' | 'qr' | ZlsStage, teamId: number, groupId: number | null): Promise<'ok' | 'full' | 'no_group' | 'not_found'> {
   try {
     return await db().begin(async (tx) => {
       await tx`select set_config('zenith.zls_override', 'on', true)`
       const rows =
-        round === 'qr'
+        round !== 'first' && round !== 'qr'
+          ? await tx`
+              update zenith.zls_stage_teams
+                 set group_id = ${groupId}, slot = null,
+                     chosen_at = case when ${groupId}::smallint is null then null else now() end
+               where stage = ${round} and team_id = ${teamId}
+              returning team_id`
+          : round === 'qr'
           ? await tx`
               update zenith.zls_qr_teams
                  set group_id = ${groupId}, slot = null,
@@ -374,4 +387,132 @@ export async function moveTeam(round: 'first' | 'qr', teamId: number, groupId: n
     if (msg.includes('zls_no_group')) return 'no_group'
     throw e
   }
+}
+
+// ─── Knockout stages (Quarter Finals, Semi Finals, Grand Finals) ─────────────
+
+/** Teams on a stage's list (zenith.zls_stage_teams), newest day first, then by team number. */
+export async function stageAdminData(stage: ZlsStage): Promise<{ teams: AdminTeam[]; groups: AdminGroup[]; open: boolean }> {
+  const rows = await db()<
+    {
+      id: number
+      teamName: string
+      phone: string | null
+      email: string | null
+      keyEnc: string | null
+      groupId: number | null
+      slot: number | null
+      waSentAt: Date | null
+      waSentBy: string | null
+      qualifiedOn: Date
+    }[]
+  >`
+    select t.id, t.team_name, t.phone, t.email, t.key_enc, q.group_id, q.slot, q.wa_sent_at, q.wa_sent_by, q.qualified_on
+      from zenith.zls_stage_teams q join zenith.zls_teams t on t.id = q.team_id
+     where q.stage = ${stage}
+     order by q.qualified_on desc, t.id
+  `
+  const groups = await db()<{ id: number; name: string; scheduleLabel: string; capacity: number }[]>`
+    select id, name, schedule_label, capacity from zenith.zls_stage_groups where stage = ${stage} order by starts_at nulls last, id
+  `
+  const [s] = await db()<{ open: boolean }[]>`
+    select exists (select 1 from zenith.zls_stages where code = ${stage} and is_open and (closes_at is null or closes_at > now())) as open
+  `
+  return {
+    open: s.open,
+    teams: rows.map((r) => ({
+      id: r.id,
+      team: upper(r.teamName),
+      phone: r.phone,
+      wa: r.phone && /^\+\d{10,15}$/.test(r.phone) ? r.phone.slice(1) : null,
+      email: r.email,
+      key: decryptKey(r.keyEnc),
+      groupId: r.groupId,
+      waSentAt: r.waSentAt ? r.waSentAt.toISOString() : null,
+      waSentBy: r.waSentBy,
+      emailSentAt: null,
+      qualifiedOn: r.qualifiedOn.toISOString().slice(0, 10),
+    })),
+    groups: groups.map((g) => ({
+      id: g.id,
+      name: g.name,
+      schedule: g.scheduleLabel,
+      capacity: g.capacity,
+      teams: rows
+        .filter((r) => r.groupId === g.id && r.slot !== null)
+        .sort((a, b) => a.slot! - b.slot!)
+        .map((r) => ({ id: r.id, team: upper(r.teamName), phone: null, slot: r.slot! })),
+    })),
+  }
+}
+
+export async function markStageWhatsAppSent(stage: ZlsStage, teamId: number, by: string) {
+  await db()`
+    update zenith.zls_stage_teams set wa_sent_at = now(), wa_sent_by = ${by.slice(0, 40)}
+     where stage = ${stage} and team_id = ${teamId}
+  `
+}
+
+export async function unmarkStageWhatsAppSent(stage: ZlsStage, teamId: number) {
+  await db()`update zenith.zls_stage_teams set wa_sent_at = null, wa_sent_by = null where stage = ${stage} and team_id = ${teamId}`
+}
+
+/** A team that can be added to a stage. previous = it is on the previous round's list. */
+export type StageCandidate = QrCandidate & { previous: boolean }
+
+/**
+ * Every registered team not yet on this stage's list. Teams from the previous round
+ * come first, labelled with their group there; the rest are labelled with their
+ * first-round group, so wildcards can still be added.
+ */
+export async function stageCandidates(stage: ZlsStage): Promise<StageCandidate[]> {
+  const prev = STAGE_INFO[stage].previous
+  const rows =
+    prev === 'qr'
+      ? await db()<{ id: number; teamName: string; prevGroup: string | null; inPrev: boolean; firstGroup: string | null; firstSchedule: string | null }[]>`
+          select t.id, t.team_name, pg.name as prev_group, (q.team_id is not null) as in_prev, g.name as first_group, g.schedule_label as first_schedule
+            from zenith.zls_teams t
+            left join zenith.zls_qr_teams q on q.team_id = t.id
+            left join zenith.zls_qr_groups pg on pg.id = q.group_id
+            left join zenith.zls_groups g on g.id = t.group_id
+           where not exists (select 1 from zenith.zls_stage_teams s where s.stage = ${stage} and s.team_id = t.id)
+           order by (q.team_id is null), pg.starts_at nulls last, t.team_name`
+      : await db()<{ id: number; teamName: string; prevGroup: string | null; inPrev: boolean; firstGroup: string | null; firstSchedule: string | null }[]>`
+          select t.id, t.team_name, pg.name as prev_group, (q.team_id is not null) as in_prev, g.name as first_group, g.schedule_label as first_schedule
+            from zenith.zls_teams t
+            left join zenith.zls_stage_teams q on q.team_id = t.id and q.stage = ${prev}
+            left join zenith.zls_stage_groups pg on pg.stage = q.stage and pg.id = q.group_id
+            left join zenith.zls_groups g on g.id = t.group_id
+           where not exists (select 1 from zenith.zls_stage_teams s where s.stage = ${stage} and s.team_id = t.id)
+           order by (q.team_id is null), pg.starts_at nulls last, t.team_name`
+  const prevName = ROUND_NAME[prev]
+  return rows.map((r) => ({
+    id: r.id,
+    team: upper(r.teamName),
+    previous: r.inPrev,
+    group: r.inPrev ? (r.prevGroup ?? `${prevName}, no group`) : r.firstGroup ? `First round: ${r.firstGroup} · ${r.firstSchedule}` : null,
+  }))
+}
+
+/** Adds existing teams to a stage's list. Teams keep their existing key. */
+export async function qualifyStageTeams(stage: ZlsStage, ids: number[]) {
+  if (ids.length === 0) return 0
+  const rows = await db()`
+    insert into zenith.zls_stage_teams (stage, team_id)
+    select ${stage}, id from zenith.zls_teams where id = any(${ids}::int[])
+    on conflict do nothing
+    returning team_id
+  `
+  return rows.length
+}
+
+/** Takes a team off a stage's list, only while it has not chosen a group (the database blocks the rest). */
+export async function unqualifyStageTeam(stage: ZlsStage, id: number) {
+  const rows = await db()`delete from zenith.zls_stage_teams where stage = ${stage} and team_id = ${id} and group_id is null returning team_id`
+  return rows.length > 0
+}
+
+/** Creates a brand-new team straight into a stage with a fresh random key. */
+export async function createStageTeam(stage: ZlsStage, name: string, phone: string | null, email: string | null) {
+  return createTeamInto({ stage }, name, phone, email)
 }

@@ -1,18 +1,24 @@
 'use client'
 
 import { useActionState, useEffect, useState } from 'react'
-import { zlsAction, zlsQrAction } from '@/app/actions/zls'
+import { zlsAction, zlsGfAction, zlsQfAction, zlsQrAction, zlsSfAction } from '@/app/actions/zls'
 import { ZLS_START, type ZlsState } from '@/lib/zls-state'
+import type { ZlsRound } from '@/lib/zls-stages'
 import { FormGuard, SubmitButton } from './form'
 
 const GOLD = '#d9b25f'
 
-/** round: 'first' = /zenithlegionseries, 'qr' = /zenithlegionseries/qualifiersround (qualified teams only). */
-export function ZlsPortal({ token, round = 'first' }: { token: string; round?: 'first' | 'qr' }) {
-  const [state, action] = useActionState(round === 'qr' ? zlsQrAction : zlsAction, ZLS_START)
+const ACTIONS = { first: zlsAction, qr: zlsQrAction, qf: zlsQfAction, sf: zlsSfAction, gf: zlsGfAction }
+
+/**
+ * round: 'first' = /zenithlegionseries, 'qr' = /zenithlegionseries/qualifiersround,
+ * 'qf' / 'sf' / 'gf' = Quarter Finals, Semi Finals, Grand Finals (qualified teams only).
+ */
+export function ZlsPortal({ token, round = 'first' }: { token: string; round?: ZlsRound }) {
+  const [state, action] = useActionState(ACTIONS[round], ZLS_START)
   if (state.step === 'done') return <Done state={state} />
   if (state.step === 'pick') return <Pick key={state.groups.map((g) => g.left).join('.')} state={state} action={action} token={token} />
-  return <KeyStep state={state} action={action} token={token} />
+  return <KeyStep state={state} action={action} token={token} single={round === 'gf'} />
 }
 
 function Card({ children, className = '' }: { children: React.ReactNode; className?: string }) {
@@ -68,14 +74,14 @@ function Schedule({ label, big = false }: { label: string; big?: boolean }) {
   )
 }
 
-function KeyStep({ state, action, token }: { state: Extract<ZlsState, { step: 'key' }>; action: (fd: FormData) => void; token: string }) {
+function KeyStep({ state, action, token, single = false }: { state: Extract<ZlsState, { step: 'key' }>; action: (fd: FormData) => void; token: string; single?: boolean }) {
   return (
     <Card className="mx-auto max-w-xl">
       <form action={action} className="relative grid gap-6" noValidate>
         <FormGuard token={token} />
         <input type="hidden" name="intent" value="lookup" />
         <div>
-          <p className="font-mono text-[11px] uppercase tracking-[0.3em] text-[#d9b25f]">Step 1 of 2</p>
+          <p className="font-mono text-[11px] uppercase tracking-[0.3em] text-[#d9b25f]">{single ? 'One step' : 'Step 1 of 2'}</p>
           <h2 className="mt-3 font-display text-xl uppercase tracking-wide">Enter your team key</h2>
           <p className="mt-3 text-sm text-fg-2">
             Only the team captain should use it. It looks like <span className="font-mono text-fg">ZLS-AB2C-3DEF</span>.
