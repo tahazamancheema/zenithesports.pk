@@ -10,7 +10,7 @@ export async function consoleBase() {
   return hrefFor(await getLinkMode(), 'hq', '/admin')
 }
 
-/** The staff console's overview page. Plain /admin is the Legion Series panel. */
+/** The staff console's overview page (plain /admin redirects here). */
 export async function consoleHome() {
   return `${await consoleBase()}/console`
 }

@@ -18,6 +18,7 @@ import {
   normalizePhone,
   qualifyTeams,
   unqualifyTeam,
+  updateTeamContact,
   markQrWhatsAppSent,
   markWhatsAppSent,
   moveTeam,
@@ -213,7 +214,7 @@ export async function zlsMoveTeam(round: 'first' | 'qr' | ZlsStage, teamId: numb
 
 export type ZlsScheduleState = { error?: string; ok?: string }
 
-const ROUNDS: readonly ZlsRound[] = ['first', 'qr', 'qf', 'sf', 'gf']
+const ROUNDS: readonly ZlsRound[] = ['sf', 'pf']
 const isRound = (v: unknown): v is ZlsRound => typeof v === 'string' && (ROUNDS as readonly string[]).includes(v)
 
 async function adminGuard(): Promise<string | null> {
@@ -334,4 +335,29 @@ export async function zlsSetAdminEmail(_: ZlsScheduleState, fd: FormData): Promi
     await setAdminEmail(email || null)
     return { ok: email ? 'Alert email saved.' : 'Alert email removed.' }
   })
+}
+
+export type ZlsContactState = { ok?: boolean; error?: string }
+
+/** Staff: set or fix a team's WhatsApp number / email (e.g. a team that never gave one). */
+export async function zlsUpdateTeamContact(_: ZlsContactState, fd: FormData): Promise<ZlsContactState> {
+  try {
+    await assertSameOrigin()
+    if (!(await isAdmin())) return { error: 'Your admin session has expired. Reload and sign in again.' }
+    const id = Number(fd.get('id'))
+    if (!Number.isInteger(id) || id < 1) return { error: 'Unknown team.' }
+    const rawPhone = String(fd.get('phone') ?? '').trim().slice(0, 30)
+    const rawEmail = String(fd.get('email') ?? '').trim().slice(0, 200)
+    const phone = rawPhone ? normalizePhone(rawPhone) : null
+    if (rawPhone && !phone) return { error: 'That WhatsApp number does not look right. Use e.g. 0300 1234567 or +92 300 1234567.' }
+    if (rawEmail && !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(rawEmail)) return { error: 'That email does not look right (or leave it empty).' }
+    const ok = await updateTeamContact(id, phone, rawEmail || null)
+    if (!ok) return { error: 'Unknown team.' }
+    refresh()
+    return { ok: true }
+  } catch (e) {
+    if (e instanceof OriginError) return { error: e.message }
+    console.error('zls update contact failed', e instanceof Error ? e.message : e)
+    return { error: 'Could not save. Try again in a minute.' }
+  }
 }

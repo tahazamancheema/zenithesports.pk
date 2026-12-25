@@ -1,54 +1,51 @@
+import Link from 'next/link'
 import { ZlsPortal } from '@/components/zls-portal'
+import { ZlsReveal } from '@/components/zls-fx'
 import { STAGE_INFO, type ZlsStage } from '@/lib/zls-stages'
 import { issueFormToken } from '@/server/crypto'
+import { publicRounds } from '@/server/services/zls-stage'
 
-const STEPS: Record<ZlsStage, [string, string, string][]> = {
-  qf: [
-    ['01', 'Enter your team key', 'The same key you used in the earlier rounds.'],
-    ['02', 'Choose a group', 'Four groups, each on its own date. See which teams are in.'],
-    ['03', 'Confirm & join', 'Get your group’s WhatsApp link.'],
-  ],
-  sf: [
-    ['01', 'Enter your team key', 'The same key you used in the earlier rounds.'],
-    ['02', 'Choose a group', 'Two groups, each on its own date. See which teams are in.'],
-    ['03', 'Confirm & join', 'Get your group’s WhatsApp link.'],
-  ],
-  gf: [
-    ['01', 'Enter your team key', 'The same key you used in the earlier rounds.'],
-    ['02', 'You’re placed', 'Every finalist plays in the one Grand Finals lobby.'],
-    ['03', 'Join the WhatsApp', 'Get the Grand Finals WhatsApp link.'],
-  ],
-}
-
-const INTRO: Record<ZlsStage, string> = {
-  qf: 'Congratulations on reaching the Quarter Finals. Use the same team key as before and pick your Quarter Finals group — each plays on its own date.',
-  sf: 'Congratulations on reaching the Semi Finals. Use the same team key as before and pick your Semi Finals group — each plays on its own date.',
-  gf: 'Congratulations on reaching the Grand Finals. Enter the same team key as before to get your slot and the Grand Finals WhatsApp group.',
-}
-
-/** Public page of a knockout stage (/zenithlegionseries/quarterfinals, /semifinals, /grandfinals). */
-export function ZlsStagePage({ stage }: { stage: ZlsStage }) {
-  const [a, b] = STAGE_INFO[stage].title
+/** Public group-selection page of a round (/zenithlegionseries/semifinals, /prefinals). */
+export async function ZlsStagePage({ stage }: { stage: ZlsStage }) {
+  const info = STAGE_INFO[stage]
+  const round = (await publicRounds()).find((r) => r.stage === stage)
+  const groups = round?.groups ?? []
   return (
-    <div className="mx-auto max-w-6xl px-5 sm:px-8">
-      <section className="pb-10 pt-14 text-center sm:pt-20">
-        <p className="font-mono text-[11px] uppercase tracking-[0.35em] text-[#d9b25f]">Zenith Legion Series</p>
-        <h1 className="mt-5 font-display text-[clamp(2.1rem,7vw,4.6rem)] uppercase leading-[0.95] tracking-[0.04em]">
-          <span className="block text-fg">{a}</span>
-          <span className="block bg-gradient-to-r from-[#f3dc9b] via-[#d9b25f] to-[#a8823a] bg-clip-text text-transparent">{b}</span>
+    <div className="mx-auto max-w-5xl px-4 sm:px-8">
+      <ZlsReveal />
+      <section className="relative pb-8 pt-8 text-center sm:pt-12">
+        <div className="relative mx-auto w-[150px] sm:w-[180px]">
+          <div aria-hidden className="zls-halo absolute -inset-10 rounded-full" />
+          <img src="/zls/crest.webp" alt="Zenith Legion Series" width={596} height={573} className="zls-crest relative h-auto w-full drop-shadow-[0_20px_40px_rgba(0,0,0,0.6)]" />
+        </div>
+        <p className="zls-label zls-rise mt-6 text-[13px] text-[var(--zls-ice)]" style={{ animationDelay: '250ms' }}>
+          Zenith Legion Series · Group selection
+        </p>
+        <h1 className="zls-display zls-chrome zls-rise mt-2 text-[clamp(3rem,13vw,6.5rem)] leading-[0.9]" style={{ animationDelay: '350ms' }}>
+          {info.name}
         </h1>
-        <p className="mx-auto mt-6 max-w-xl text-fg-2">{INTRO[stage]}</p>
-        <ol className="mx-auto mt-8 grid max-w-3xl gap-3 text-left sm:grid-cols-3">
-          {STEPS[stage].map(([n, t, d]) => (
-            <li key={n} className="rounded-lg border border-white/10 bg-white/[0.02] px-4 py-3 backdrop-blur-sm">
-              <span className="font-mono text-xs text-[#d9b25f]">{n}</span>
-              <p className="mt-1 text-sm font-semibold text-fg">{t}</p>
-              <p className="text-xs text-fg-3">{d}</p>
-            </li>
-          ))}
-        </ol>
+        {groups.length > 0 && (
+          <div className="zls-rise mx-auto mt-6 flex max-w-3xl flex-wrap justify-center gap-2" style={{ animationDelay: '480ms' }}>
+            {groups.map((g) => {
+              const [date, time] = g.schedule.split(' · ')
+              return (
+                <span key={g.id} className="zls-plate zls-label px-4 py-1.5 text-[13px] text-white">
+                  <span className="text-[var(--zls-ice)]">{g.name}</span> · {date}
+                  {time ? ` · ${time.replace(' PKT', '')}` : ''}
+                </span>
+              )
+            })}
+          </div>
+        )}
       </section>
-      <ZlsPortal token={issueFormToken(`zls-${stage}`)} round={stage} />
+
+      <ZlsPortal token={issueFormToken(`zls-${stage}`)} stage={stage} />
+
+      <p className="mt-10 text-center text-sm text-[rgba(216,239,255,0.6)]">
+        <Link href="/zenithlegionseries" className="zls-label text-[13px] text-[var(--zls-ice)] hover:text-white">
+          ← Full roadmap &amp; how it works
+        </Link>
+      </p>
     </div>
   )
 }

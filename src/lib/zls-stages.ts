@@ -1,17 +1,24 @@
 /**
- * Zenith Legion Series knockout stages after the Qualifiers Round.
+ * Zenith Legion Series rounds with a public group-selection page.
  * Shared by the public pages, the admin page and the server (no secrets here).
+ *
+ * Roadmap: Qualifiers → Quarterfinals → Semi-Finals → Pre-Finals → Grand Finals.
+ * Qualifiers and Quarterfinals are finished and have no page any more; Grand
+ * Finals slots are handed out by the organisers directly.
  */
-export const ZLS_STAGES = ['qf', 'sf', 'gf'] as const
+export const ZLS_STAGES = ['sf', 'pf'] as const
 export type ZlsStage = (typeof ZLS_STAGES)[number]
 
-/** Every round of the series: the first round, the Qualifiers Round and the knockout stages. */
+/**
+ * Every round the admin code knows about. 'first' (Qualifiers) and 'qr'
+ * (Quarterfinals, formerly "Qualifiers Round") remain only for old data helpers.
+ */
 export type ZlsRound = 'first' | 'qr' | ZlsStage
 
 export const isZlsStage = (v: unknown): v is ZlsStage => typeof v === 'string' && (ZLS_STAGES as readonly string[]).includes(v)
 
 type StageInfo = {
-  /** "Quarter Finals" */
+  /** "Semi-Finals" */
   name: string
   /** Two-line page heading. */
   title: [string, string]
@@ -25,36 +32,36 @@ type StageInfo = {
 }
 
 export const STAGE_INFO: Record<ZlsStage, StageInfo> = {
-  qf: {
-    name: 'Quarter Finals',
-    title: ['Quarter', 'Finals'],
-    path: '/zenithlegionseries/quarterfinals',
-    previous: 'qr',
-    previousName: 'Qualifiers Round',
-    single: false,
-  },
   sf: {
-    name: 'Semi Finals',
+    name: 'Semi-Finals',
     title: ['Semi', 'Finals'],
     path: '/zenithlegionseries/semifinals',
-    previous: 'qf',
-    previousName: 'Quarter Finals',
+    previous: 'qr',
+    previousName: 'Quarterfinals',
     single: false,
   },
-  gf: {
-    name: 'Grand Finals',
-    title: ['Grand', 'Finals'],
-    path: '/zenithlegionseries/grandfinals',
+  pf: {
+    name: 'Pre-Finals',
+    title: ['Pre', 'Finals'],
+    path: '/zenithlegionseries/prefinals',
     previous: 'sf',
-    previousName: 'Semi Finals',
-    single: true,
+    previousName: 'Semi-Finals',
+    single: false,
   },
 }
 
 export const ROUND_NAME: Record<ZlsRound, string> = {
-  first: 'Qualifiers (first round)',
-  qr: 'Qualifiers Round',
-  qf: STAGE_INFO.qf.name,
+  first: 'Qualifiers',
+  qr: 'Quarterfinals',
   sf: STAGE_INFO.sf.name,
-  gf: STAGE_INFO.gf.name,
+  pf: STAGE_INFO.pf.name,
 }
+
+/** The public roadmap, in order. */
+export const ROADMAP: { name: string; path?: string; stage?: ZlsStage }[] = [
+  { name: 'Qualifiers' },
+  { name: 'Quarterfinals' },
+  { name: 'Semi-Finals', path: STAGE_INFO.sf.path, stage: 'sf' },
+  { name: 'Pre-Finals', path: STAGE_INFO.pf.path, stage: 'pf' },
+  { name: 'Grand Finals' },
+]

@@ -24,7 +24,7 @@ const HISAAB_ANON_KEY =
 const HISAAB_LOGIN_EMAIL = 'hisaab@zenithesports.pk'
 
 const COOKIE = 'zls_admin'
-const COOKIE_PATH = '/admin'
+const COOKIE_PATH = '/zenithlegionseries/admin'
 const SESSION_SECONDS = 12 * 3600
 
 export async function verifyHisaabPassword(password: string): Promise<boolean> {
@@ -515,4 +515,51 @@ export async function unqualifyStageTeam(stage: ZlsStage, id: number) {
 /** Creates a brand-new team straight into a stage with a fresh random key. */
 export async function createStageTeam(stage: ZlsStage, name: string, phone: string | null, email: string | null) {
   return createTeamInto({ stage }, name, phone, email)
+}
+
+// ─── all teams ───────────────────────────────────────────────────────────────
+
+export type DirectoryTeam = {
+  id: number
+  team: string
+  phone: string | null
+  wa: string | null
+  email: string | null
+  key: string | null
+  /** 'registration' = signed up through the form; 'admin' = created by staff (bought slot, replacement). */
+  source: 'registration' | 'admin'
+  /** Knockout stages the team is on the list for, with its group there if it picked one. */
+  stages: { stage: ZlsStage; group: string | null }[]
+}
+
+/** Every team with a key — registered and staff-created — for the admin's all-teams tab. */
+export async function allTeams(): Promise<DirectoryTeam[]> {
+  const rows = await db()<
+    { id: number; teamName: string; phone: string | null; email: string | null; keyEnc: string | null; source: string; stages: { stage: ZlsStage; group: string | null }[] | null }[]
+  >`
+    select t.id, t.team_name, t.phone, t.email, t.key_enc, t.source,
+           (select json_agg(json_build_object('stage', s.stage, 'group', g.name) order by st.sort)
+              from zenith.zls_stage_teams s
+              join zenith.zls_stages st on st.code = s.stage
+              left join zenith.zls_stage_groups g on g.stage = s.stage and g.id = s.group_id
+             where s.team_id = t.id) as stages
+      from zenith.zls_teams t
+     order by t.id
+  `
+  return rows.map((r) => ({
+    id: r.id,
+    team: upper(r.teamName),
+    phone: r.phone,
+    wa: r.phone && /^\+\d{10,15}$/.test(r.phone) ? r.phone.slice(1) : null,
+    email: r.email,
+    key: decryptKey(r.keyEnc),
+    source: r.source === 'registration' ? 'registration' : 'admin',
+    stages: (r.stages ?? []).filter((s) => s.stage in STAGE_INFO),
+  }))
+}
+
+/** Sets a team's WhatsApp number and email (null clears it). */
+export async function updateTeamContact(id: number, phone: string | null, email: string | null) {
+  const rows = await db()`update zenith.zls_teams set phone = ${phone}, email = ${email} where id = ${id} returning id`
+  return rows.length > 0
 }

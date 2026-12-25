@@ -12,7 +12,7 @@ import { db } from '../db'
  * cannot shrink below the teams already in it, and a group with teams cannot be deleted.
  */
 
-export const SCHEDULE_ROUNDS: ZlsRound[] = ['first', 'qr', ...ZLS_STAGES]
+export const SCHEDULE_ROUNDS: ZlsRound[] = [...ZLS_STAGES]
 
 export type ScheduleGroup = {
   id: number

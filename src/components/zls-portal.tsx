@@ -1,90 +1,100 @@
 'use client'
 
-import { useActionState, useEffect, useState } from 'react'
-import { zlsAction, zlsGfAction, zlsQfAction, zlsQrAction, zlsSfAction } from '@/app/actions/zls'
+import { useActionState, useEffect, useMemo, useState } from 'react'
+import { zlsPfAction, zlsSfAction } from '@/app/actions/zls'
 import { ZLS_START, type ZlsState } from '@/lib/zls-state'
-import type { ZlsRound } from '@/lib/zls-stages'
+import { STAGE_INFO, type ZlsStage } from '@/lib/zls-stages'
+import type { ZlsChosen, ZlsGroup } from '@/server/services/zls'
 import { FormGuard, SubmitButton } from './form'
+import { ZlsCountdown } from './zls-fx'
 
-const GOLD = '#d9b25f'
+const ACTIONS = { sf: zlsSfAction, pf: zlsPfAction }
 
-const ACTIONS = { first: zlsAction, qr: zlsQrAction, qf: zlsQfAction, sf: zlsSfAction, gf: zlsGfAction }
-
-/**
- * round: 'first' = /zenithlegionseries, 'qr' = /zenithlegionseries/qualifiersround,
- * 'qf' / 'sf' / 'gf' = Quarter Finals, Semi Finals, Grand Finals (qualified teams only).
- */
-export function ZlsPortal({ token, round = 'first' }: { token: string; round?: ZlsRound }) {
-  const [state, action] = useActionState(ACTIONS[round], ZLS_START)
-  if (state.step === 'done') return <Done state={state} />
-  if (state.step === 'pick') return <Pick key={state.groups.map((g) => g.left).join('.')} state={state} action={action} token={token} />
-  return <KeyStep state={state} action={action} token={token} single={round === 'gf'} />
+/** Group selection for one round (Semi-Finals or Pre-Finals): key → group → WhatsApp. */
+export function ZlsPortal({ token, stage }: { token: string; stage: ZlsStage }) {
+  const [state, action] = useActionState(ACTIONS[stage], ZLS_START)
+  const step = state.step === 'key' ? 1 : state.step === 'pick' ? 2 : 3
+  return (
+    <div className="grid gap-8">
+      <Stepper step={step} />
+      {state.step === 'done' ? (
+        <Done state={state} />
+      ) : state.step === 'pick' ? (
+        <Pick key={state.groups.map((g) => g.left).join('.')} state={state} action={action} token={token} stage={stage} />
+      ) : (
+        <KeyStep state={state} action={action} token={token} stage={stage} />
+      )}
+    </div>
+  )
 }
 
-function Card({ children, className = '' }: { children: React.ReactNode; className?: string }) {
+const STEPS = ['Enter key', 'Pick group', 'Join WhatsApp']
+
+function Stepper({ step }: { step: number }) {
   return (
-    <div
-      className={`relative rounded-2xl border border-[rgba(217,178,95,0.28)] bg-[linear-gradient(180deg,rgba(20,18,14,0.92),rgba(8,9,12,0.92))] p-6 shadow-[0_30px_80px_-30px_rgba(217,178,95,0.25)] sm:p-8 ${className}`}
-    >
-      <span aria-hidden className="absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-[#d9b25f] to-transparent opacity-70" />
-      {children}
-    </div>
+    <ol className="mx-auto flex w-full max-w-xl items-center" aria-label="Progress">
+      {STEPS.map((s, i) => {
+        const n = i + 1
+        const st = n < step ? 'done' : n === step ? 'now' : 'next'
+        return (
+          <li key={s} className="zls-step flex flex-1 items-center" data-state={st} aria-current={st === 'now' ? 'step' : undefined}>
+            <span className="flex flex-col items-center gap-2">
+              <span className="zls-step-dot zls-label grid h-9 w-9 place-items-center rounded-full border border-[var(--zls-line)] text-sm text-[var(--zls-ice)]">
+                {st === 'done' ? '✓' : n}
+              </span>
+              <span className={`zls-label text-[11px] ${st === 'next' ? 'text-[rgba(216,239,255,0.45)]' : 'text-white'}`}>{s}</span>
+            </span>
+            {n < STEPS.length && (
+              <span aria-hidden className="mx-2 mb-6 h-px flex-1 bg-[var(--zls-line)]">
+                <span className="block h-full bg-[var(--zls-electric)] transition-all duration-700" style={{ width: n < step ? '100%' : '0%' }} />
+              </span>
+            )}
+          </li>
+        )
+      })}
+    </ol>
   )
 }
 
 function Alert({ message }: { message?: string }) {
   if (!message) return null
   return (
-    <div role="alert" className="flex gap-3 rounded-lg border border-[color-mix(in_oklab,var(--color-bad)_45%,transparent)] bg-[color-mix(in_oklab,var(--color-bad)_9%,transparent)] px-4 py-3 text-sm text-fg">
-      <span aria-hidden className="mt-1.5 h-2 w-2 shrink-0 rotate-45 bg-bad" />
+    <div role="alert" className="zls-rise flex gap-3 border border-[rgba(255,120,120,0.45)] bg-[rgba(255,80,80,0.08)] px-4 py-3 text-sm text-white">
+      <span aria-hidden className="mt-1.5 h-2 w-2 shrink-0 rotate-45 bg-[#ff7a7a]" />
       <span>{message}</span>
     </div>
   )
 }
 
-function Slots({ used, capacity }: { used: number; capacity: number }) {
-  const pct = Math.min(100, Math.round((used / capacity) * 100))
-  return (
-    <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.07]" aria-hidden>
-      <div className="h-full rounded-full bg-gradient-to-r from-[#a8823a] to-[#f3dc9b]" style={{ width: `${pct}%` }} />
-    </div>
-  )
-}
-
-/** "Thu 10 Dec · 8:20 PM PKT" → a highlighted date | time block. */
-function Schedule({ label, big = false }: { label: string; big?: boolean }) {
+/** "Sun 27 Dec · 10:40 PM PKT" → ["Sun 27 Dec", "10:40 PM PKT"]. */
+const splitSchedule = (label: string) => {
   const [date, time] = label.split(' · ')
-  const text = big ? 'text-[clamp(1.25rem,3.5vw,1.75rem)]' : 'text-lg'
-  return (
-    <span className="flex items-stretch overflow-hidden rounded-xl border border-[rgba(217,178,95,0.55)] bg-[linear-gradient(135deg,rgba(217,178,95,0.20),rgba(217,178,95,0.06))] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
-      <span className="flex flex-1 flex-col px-3 py-2.5">
-        <span className="font-mono text-[10px] uppercase tracking-[0.25em] text-[#d9b25f]">Date</span>
-        <span className={`font-display uppercase leading-tight tracking-wide text-fg ${text}`}>{date}</span>
-      </span>
-      {time && (
-        <>
-          <span aria-hidden className="w-px bg-[rgba(217,178,95,0.45)]" />
-          <span className="flex flex-1 flex-col px-3 py-2.5">
-            <span className="font-mono text-[10px] uppercase tracking-[0.25em] text-[#d9b25f]">Time</span>
-            <span className={`font-display uppercase leading-tight tracking-wide text-[#f3dc9b] ${text}`}>{time}</span>
-          </span>
-        </>
-      )}
-    </span>
-  )
+  return { date, time: time ?? '' }
 }
 
-function KeyStep({ state, action, token, single = false }: { state: Extract<ZlsState, { step: 'key' }>; action: (fd: FormData) => void; token: string; single?: boolean }) {
+/** Formats typing into ZLS-XXXX-XXXX. */
+function formatKey(raw: string) {
+  let s = raw.toUpperCase().replace(/[^A-Z0-9]/g, '')
+  if (s.startsWith('ZLS')) s = s.slice(3)
+  s = s.slice(0, 8)
+  if (!s) return raw.toUpperCase().startsWith('Z') ? raw.toUpperCase().slice(0, 4) : ''
+  return `ZLS-${s.slice(0, 4)}${s.length > 4 ? `-${s.slice(4)}` : ''}`
+}
+
+function KeyStep({ state, action, token, stage }: { state: Extract<ZlsState, { step: 'key' }>; action: (fd: FormData) => void; token: string; stage: ZlsStage }) {
+  const [key, setKey] = useState(state.key ?? '')
+  const ready = /^ZLS-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(key)
   return (
-    <Card className="mx-auto max-w-xl">
+    <section className="zls-panel zls-cut zls-rise mx-auto w-full max-w-xl p-6 sm:p-9">
       <form action={action} className="relative grid gap-6" noValidate>
         <FormGuard token={token} />
         <input type="hidden" name="intent" value="lookup" />
-        <div>
-          <p className="font-mono text-[11px] uppercase tracking-[0.3em] text-[#d9b25f]">{single ? 'One step' : 'Step 1 of 2'}</p>
-          <h2 className="mt-3 font-display text-xl uppercase tracking-wide">Enter your team key</h2>
-          <p className="mt-3 text-sm text-fg-2">
-            Only the team captain should use it. It looks like <span className="font-mono text-fg">ZLS-AB2C-3DEF</span>.
+        <div className="text-center">
+          <p className="zls-label text-[12px] text-[var(--zls-ice)]">Step 1 of 3</p>
+          <h2 className="zls-display mt-2 text-[clamp(1.6rem,5vw,2.2rem)] text-white">Enter your team key</h2>
+          <p className="mt-3 text-sm leading-relaxed text-[rgba(216,239,255,0.75)]">
+            Use the same key Zenith sent your captain on WhatsApp or email. It looks like{' '}
+            <span className="zls-label whitespace-nowrap text-white">ZLS-AB2C-3DEF</span>.
           </p>
         </div>
         <Alert message={state.error} />
@@ -95,148 +105,246 @@ function KeyStep({ state, action, token, single = false }: { state: Extract<ZlsS
           <input
             id="zls-key"
             name="key"
-            className="w-full rounded-xl border border-white/15 bg-black/40 px-5 py-4 text-center font-mono text-xl tracking-[0.18em] text-fg uppercase outline-none transition focus:border-[#d9b25f] focus:shadow-[0_0_0_4px_rgba(217,178,95,0.15)]"
+            className="zls-input zls-cut"
             autoComplete="off"
             autoCapitalize="characters"
             spellCheck={false}
+            inputMode="text"
             maxLength={20}
             placeholder="ZLS-XXXX-XXXX"
-            defaultValue={state.key}
+            value={key}
+            onChange={(e) => setKey(formatKey(e.target.value))}
             required
           />
+          <p className="mt-2 text-center text-xs text-[rgba(216,239,255,0.5)]">Letters and numbers only — the dashes are added for you.</p>
         </div>
-        <SubmitButton pendingLabel="Checking…" className="btn btn-primary w-full justify-center">
-          Continue →
+        <SubmitButton pendingLabel="Checking your key…" className="zls-btn w-full">
+          {ready ? 'Find my team →' : 'Continue →'}
         </SubmitButton>
+        <details className="text-sm text-[rgba(216,239,255,0.7)]">
+          <summary className="zls-label cursor-pointer list-none text-center text-[12px] text-[var(--zls-ice)] hover:text-white">Lost your key? ▾</summary>
+          <p className="mt-2 text-center">
+            Your key was sent when you registered. Search your WhatsApp or email for “ZLS-”. Still can’t find it? Message a Zenith admin — only teams qualified for the {STAGE_INFO[stage].name} can enter.
+          </p>
+        </details>
       </form>
-    </Card>
+    </section>
   )
 }
 
-function Pick({ state, action, token }: { state: Extract<ZlsState, { step: 'pick' }>; action: (fd: FormData) => void; token: string }) {
+function SlotBar({ used, capacity }: { used: number; capacity: number }) {
+  return (
+    <div className="flex gap-1.5" aria-hidden>
+      {Array.from({ length: capacity }, (_, i) => (
+        <span key={i} className="zls-slot" data-on={i < used} style={{ animationDelay: `${i * 70}ms` }} />
+      ))}
+    </div>
+  )
+}
+
+function GroupCard({ g, on, onPick }: { g: ZlsGroup; on: boolean; onPick: () => void }) {
+  const full = g.left <= 0
+  const used = g.capacity - g.left
+  const { date, time } = splitSchedule(g.schedule)
+  return (
+    <div className="zls-group zls-panel zls-cut flex flex-col gap-4 p-5" data-on={on} data-full={full}>
+      <label className={`flex flex-col gap-4 ${full ? 'cursor-not-allowed' : 'cursor-pointer'}`}>
+        <input type="radio" name="group-pick" value={g.id} className="sr-only" disabled={full} checked={on} onChange={onPick} />
+        <span className="flex items-start justify-between gap-3">
+          <span className="zls-display text-[1.6rem] leading-none text-white">{g.name}</span>
+          {full ? (
+            <span className="zls-label border border-[var(--zls-line)] px-2 py-0.5 text-[11px] text-[rgba(216,239,255,0.6)]">Full</span>
+          ) : on ? (
+            <span className="zls-label bg-white px-2 py-0.5 text-[11px] text-[var(--zls-navy-900)]">Selected ✓</span>
+          ) : (
+            <span className="zls-label border border-[var(--zls-line)] px-2 py-0.5 text-[11px] text-[var(--zls-ice)]">Tap to pick</span>
+          )}
+        </span>
+        <span className="zls-plate flex items-stretch px-4 py-2.5">
+          <span className="flex-1">
+            <span className="zls-label block text-[10px] text-[var(--zls-ice)]">Date</span>
+            <span className="zls-label block text-[1.35rem] leading-tight text-white">{date}</span>
+          </span>
+          <span aria-hidden className="mx-3 w-px bg-[var(--zls-line)]" />
+          <span className="flex-1">
+            <span className="zls-label block text-[10px] text-[var(--zls-ice)]">Time</span>
+            <span className="zls-label block text-[1.35rem] leading-tight text-white">{time.replace(' PKT', '')}</span>
+          </span>
+        </span>
+        {g.startsAt && (
+          <span className="zls-label text-[12px] text-[rgba(216,239,255,0.65)]">
+            Starts in <ZlsCountdown at={g.startsAt} className="text-white" />
+          </span>
+        )}
+        <span className="grid gap-2">
+          <SlotBar used={used} capacity={g.capacity} />
+          <span className="zls-label text-[12px] text-[rgba(216,239,255,0.7)]">
+            {used}/{g.capacity} teams · {full ? 'no slots left' : <span className="text-white">{`${g.left} slot${g.left === 1 ? '' : 's'} left`}</span>}
+          </span>
+        </span>
+      </label>
+      <details className="text-sm">
+        <summary className="zls-label cursor-pointer list-none text-[12px] text-[var(--zls-ice)] hover:text-white">{g.teams.length ? `Teams in this group (${g.teams.length}) ▾` : 'No teams yet — be the first'}</summary>
+        {g.teams.length > 0 && (
+          <ol className="mt-2 grid max-h-52 gap-1 overflow-auto pr-1 text-[13px] text-[rgba(216,239,255,0.8)]">
+            {g.teams.map((t, i) => (
+              <li key={`${t}-${i}`} className="flex gap-2">
+                <span className="zls-label w-6 shrink-0 text-right text-[var(--zls-ice)]">{g.slots[i] ?? i + 1}</span>
+                <span>{t}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </details>
+    </div>
+  )
+}
+
+function Pick({ state, action, token, stage }: { state: Extract<ZlsState, { step: 'pick' }>; action: (fd: FormData) => void; token: string; stage: ZlsStage }) {
   const [selected, setSelected] = useState<number | null>(null)
   const [agree, setAgree] = useState(false)
   const [reviewing, setReviewing] = useState(false)
   const group = state.groups.find((g) => g.id === selected) ?? null
+  const open = state.groups.filter((g) => g.left > 0).length
+
+  useEffect(() => {
+    if (!reviewing) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setReviewing(false)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [reviewing])
 
   return (
-    <form action={action} className="grid gap-8" noValidate>
+    <form action={action} className="grid gap-8 pb-28" noValidate>
       <FormGuard token={token} />
       <input type="hidden" name="intent" value="choose" />
       <input type="hidden" name="key" value={state.key} />
       <input type="hidden" name="group" value={selected ?? ''} />
       <input type="hidden" name="agree" value={agree ? 'yes' : ''} />
 
-      <Card>
-        <p className="font-mono text-[11px] uppercase tracking-[0.3em] text-[#d9b25f]">Step 2 of 2</p>
-        <h2 className="mt-3 font-display text-xl uppercase tracking-wide">
-          Choose a group for <span style={{ color: GOLD }}>{state.team}</span>
+      <section className="zls-panel zls-cut zls-rise p-6 sm:p-8">
+        <p className="zls-label text-[12px] text-[var(--zls-ice)]">Step 2 of 3 · {STAGE_INFO[stage].name}</p>
+        <h2 className="zls-display mt-2 text-[clamp(1.5rem,4.5vw,2.3rem)] text-white">
+          Pick a group for <span className="zls-chrome">{state.team}</span>
         </h2>
-        <ul className="mt-5 grid gap-2 text-sm text-fg-2 sm:grid-cols-2">
-          <li>◆ Each group plays on its own date and time — check them carefully.</li>
-          <li>◆ Every group holds {state.groups[0]?.capacity ?? 18} teams. Full groups are locked.</li>
-          <li>
-            ◆ <strong className="text-fg">Your choice is final</strong> — it cannot be changed, not even on request.
+        <ul className="mt-5 grid gap-3 text-sm text-[rgba(216,239,255,0.82)] sm:grid-cols-3">
+          <li className="zls-plate px-4 py-3">
+            <b className="zls-label block text-[13px] text-white">Check the date</b>
+            Each group plays on its own day at the time shown.
           </li>
-          <li>◆ After confirming, you get your group’s WhatsApp link.</li>
+          <li className="zls-plate px-4 py-3">
+            <b className="zls-label block text-[13px] text-white">{state.groups[0]?.capacity ?? 9} teams per group</b>
+            Full groups are locked. {open} group{open === 1 ? '' : 's'} still open.
+          </li>
+          <li className="zls-plate px-4 py-3">
+            <b className="zls-label block text-[13px] text-white">It’s final</b>
+            Once you confirm, your group can’t be changed.
+          </li>
         </ul>
-      </Card>
+      </section>
 
       <Alert message={state.error} />
 
-      <fieldset disabled={reviewing}>
-        <legend className="mb-4 font-mono text-[11px] uppercase tracking-[0.3em] text-fg-3">Groups</legend>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {state.groups.map((g) => {
-            const full = g.left <= 0
-            const on = selected === g.id
-            const used = g.capacity - g.left
-            return (
-              <div
-                key={g.id}
-                className={`relative flex flex-col gap-3 rounded-2xl border p-5 transition ${
-                  full
-                    ? 'border-white/5 bg-white/[0.015] opacity-55'
-                    : on
-                      ? 'border-[#d9b25f] bg-[rgba(217,178,95,0.08)] shadow-[0_0_0_1px_#d9b25f,0_20px_60px_-25px_rgba(217,178,95,0.6)]'
-                      : 'border-white/10 bg-white/[0.025] hover:border-[rgba(217,178,95,0.55)]'
-                }`}
-              >
-                <label className={`flex flex-col gap-2 ${full ? 'cursor-not-allowed' : 'cursor-pointer'}`}>
-                  <input type="radio" name="group-pick" value={g.id} className="sr-only" disabled={full} checked={on} onChange={() => setSelected(g.id)} />
-                  <span className="flex items-center justify-between gap-3">
-                    <span className="font-display text-base uppercase tracking-wide">{g.name}</span>
-                    {full ? (
-                      <span className="rounded-full border border-white/15 px-2 py-0.5 font-mono text-[10px] uppercase tracking-widest text-fg-3">Full</span>
-                    ) : on ? (
-                      <span className="rounded-full bg-[#d9b25f] px-2 py-0.5 font-mono text-[10px] uppercase tracking-widest text-black">Selected</span>
-                    ) : null}
-                  </span>
-                  <Schedule label={g.schedule} />
-                  <Slots used={used} capacity={g.capacity} />
-                  <span className="font-mono text-xs text-fg-3">
-                    {used}/{g.capacity} teams · {full ? 'no slots left' : `${g.left} slot${g.left === 1 ? '' : 's'} left`}
-                  </span>
-                </label>
-                <details className="group/roster text-sm">
-                  <summary className="cursor-pointer list-none font-mono text-[11px] uppercase tracking-widest text-[#d9b25f] hover:text-[#f3dc9b]">
-                    {g.teams.length ? `See teams (${g.teams.length}) ▾` : 'No teams yet'}
-                  </summary>
-                  {g.teams.length > 0 && (
-                    <ol className="mt-2 grid max-h-48 gap-1 overflow-auto pr-1 text-xs text-fg-2">
-                      {g.teams.map((t, i) => (
-                        <li key={`${t}-${i}`} className="flex gap-2">
-                          <span className="w-5 shrink-0 text-right font-mono text-fg-3">{g.slots[i] ?? i + 1}.</span>
-                          <span>{t}</span>
-                        </li>
-                      ))}
-                    </ol>
-                  )}
-                </details>
-              </div>
-            )
-          })}
-        </div>
+      <fieldset disabled={reviewing} className="grid gap-5 sm:grid-cols-2">
+        <legend className="sr-only">Groups</legend>
+        {state.groups.map((g, i) => (
+          <div key={g.id} className="zls-rise" style={{ animationDelay: `${120 + i * 90}ms` }}>
+            <GroupCard g={g} on={selected === g.id} onPick={() => setSelected(g.id)} />
+          </div>
+        ))}
       </fieldset>
 
-      {!reviewing ? (
-        <Card className="grid gap-5">
-          <label className="flex cursor-pointer items-start gap-3 text-sm text-fg-2">
-            <input type="checkbox" className="mt-1 h-4 w-4 accent-[#d9b25f]" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
-            <span>I understand and agree: my team will play at the date and time of the group I choose, and this choice cannot be changed later.</span>
-          </label>
-          <div className="flex flex-wrap gap-3">
-            <button type="button" className="btn btn-primary" disabled={!group || !agree} onClick={() => setReviewing(true)}>
-              {group ? `Review: ${group.name} →` : 'Select a group'}
-            </button>
-          </div>
-        </Card>
-      ) : (
-        group && (
-          <Card className="grid gap-5 border-[#d9b25f]">
-            <p className="font-mono text-[11px] uppercase tracking-[0.3em] text-[#d9b25f]">Final confirmation</p>
-            <p className="font-display text-xl uppercase tracking-wide">{group.name}</p>
-            <Schedule label={group.schedule} big />
-            <p className="text-sm text-fg-2">
-              <strong className="text-fg">{state.team}</strong> will be placed in {group.name}. This is final and cannot be undone or changed.
+      {/* Sticky action bar: always tells the captain what to do next. */}
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--zls-line)] bg-[rgba(3,10,26,0.92)] px-4 py-3 backdrop-blur-md">
+        <div className="mx-auto flex max-w-4xl items-center justify-between gap-4">
+          <p className="min-w-0 text-sm text-[rgba(216,239,255,0.8)]">
+            {group ? (
+              <>
+                <span className="zls-label block text-[11px] text-[var(--zls-ice)]">Selected</span>
+                <span className="zls-label block truncate text-[17px] text-white">
+                  {group.name} · {splitSchedule(group.schedule).date}
+                </span>
+              </>
+            ) : (
+              <span className="zls-label text-[14px]">Tap a group above to select it</span>
+            )}
+          </p>
+          <button type="button" className="zls-btn shrink-0" disabled={!group} onClick={() => setReviewing(true)}>
+            Continue →
+          </button>
+        </div>
+      </div>
+
+      {reviewing && group && (
+        <div className="fixed inset-0 z-40 grid place-items-end bg-[rgba(1,4,12,0.78)] p-3 backdrop-blur-sm sm:place-items-center" role="dialog" aria-modal="true" aria-labelledby="zls-confirm-title">
+          <div className="zls-panel zls-cut zls-rise w-full max-w-lg p-6 sm:p-8">
+            <p className="zls-label text-[12px] text-[var(--zls-ice)]">Final check</p>
+            <h3 id="zls-confirm-title" className="zls-display mt-2 text-[2rem] leading-none text-white">
+              {group.name}
+            </h3>
+            <div className="zls-plate mt-5 flex px-4 py-3">
+              <span className="flex-1">
+                <span className="zls-label block text-[10px] text-[var(--zls-ice)]">Date</span>
+                <span className="zls-label block text-[1.4rem] text-white">{splitSchedule(group.schedule).date}</span>
+              </span>
+              <span className="flex-1">
+                <span className="zls-label block text-[10px] text-[var(--zls-ice)]">Time</span>
+                <span className="zls-label block text-[1.4rem] text-white">{splitSchedule(group.schedule).time.replace(' PKT', '')} PKT</span>
+              </span>
+            </div>
+            <p className="mt-5 text-sm text-[rgba(216,239,255,0.85)]">
+              <b className="text-white">{state.team}</b> will play in {group.name}. This cannot be changed later, not even by request.
             </p>
-            <div className="flex flex-wrap gap-3">
-              <SubmitButton pendingLabel="Confirming…">Yes, join {group.name}</SubmitButton>
-              <button type="button" className="btn btn-ghost" onClick={() => setReviewing(false)}>
-                Go back
+            <label className="mt-5 flex cursor-pointer items-start gap-3 text-sm text-[rgba(216,239,255,0.9)]">
+              <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-[#3d8bff]" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
+              <span>I understand. My team will play at this date and time, and the choice is final.</span>
+            </label>
+            <div className="mt-6 grid gap-3 sm:grid-cols-[1fr_auto]">
+              <ConfirmButton disabled={!agree} name={group.name} />
+              <button type="button" className="zls-btn zls-btn-ghost" onClick={() => setReviewing(false)}>
+                Back
               </button>
             </div>
-          </Card>
-        )
+          </div>
+        </div>
       )}
     </form>
   )
 }
 
-const REDIRECT_SECONDS = 5
+function ConfirmButton({ disabled, name }: { disabled: boolean; name: string }) {
+  if (disabled)
+    return (
+      <button type="button" className="zls-btn w-full" disabled>
+        Tick the box to confirm
+      </button>
+    )
+  return (
+    <SubmitButton pendingLabel="Locking it in…" className="zls-btn w-full">
+      Confirm {name}
+    </SubmitButton>
+  )
+}
+
+const REDIRECT_SECONDS = 6
+
+function Burst() {
+  const shards = useMemo(
+    () => Array.from({ length: 22 }, (_, i) => ({ r: `${(360 / 22) * i + Math.random() * 10}deg`, d: `${-(140 + Math.random() * 160)}px`, delay: `${Math.random() * 120}ms` })),
+    [],
+  )
+  return (
+    <div aria-hidden className="pointer-events-none absolute inset-0 overflow-visible">
+      {shards.map((s, i) => (
+        <span key={i} className="zls-shard" style={{ ['--r' as string]: s.r, ['--d' as string]: s.d, animationDelay: s.delay }} />
+      ))}
+    </div>
+  )
+}
 
 function Done({ state }: { state: Extract<ZlsState, { step: 'done' }> }) {
-  const g = state.group
+  const g: ZlsChosen = state.group
+  const { date, time } = splitSchedule(g.schedule)
   // Right after confirming, count down and open the group's WhatsApp automatically.
   const [left, setLeft] = useState(state.fresh ? REDIRECT_SECONDS : 0)
   useEffect(() => {
@@ -249,61 +357,66 @@ function Done({ state }: { state: Extract<ZlsState, { step: 'done' }> }) {
     }
   }, [state.fresh, g.whatsappUrl])
   return (
-    <div className="mx-auto grid max-w-3xl gap-6" style={{ animation: 'rise 700ms var(--ease-out-expo) both' }}>
-      <Card className="text-center" >
+    <div className="mx-auto grid w-full max-w-3xl gap-6">
+      <section className="zls-panel zls-cut zls-rise relative p-7 text-center sm:p-10">
+        {state.fresh && <Burst />}
         <div role="status">
-          <p className="font-mono text-[11px] uppercase tracking-[0.3em] text-[#d9b25f]">{state.fresh ? 'You’re in' : 'Your group'}</p>
-          <h2 className="mt-4 font-display text-[clamp(1.5rem,4vw,2.2rem)] uppercase tracking-wide">
-            {state.team}
-            <span className="mt-2 block" style={{ color: GOLD }}>
-              {g.name}
+          <p className="zls-label text-[13px] text-[var(--zls-ice)]">{state.fresh ? 'Locked in — you’re in!' : 'Your group'}</p>
+          <p className="zls-label mt-3 text-[1.2rem] text-white">{state.team}</p>
+          <h2 className="zls-display zls-chrome mt-1 text-[clamp(2.4rem,9vw,4rem)] leading-[0.95]">{g.name}</h2>
+          <div className="zls-plate mx-auto mt-6 flex max-w-md px-5 py-3 text-left">
+            <span className="flex-1">
+              <span className="zls-label block text-[10px] text-[var(--zls-ice)]">Date</span>
+              <span className="zls-label block text-[1.45rem] text-white">{date}</span>
             </span>
-          </h2>
-          <div className="mx-auto mt-5 max-w-md text-left">
-            <Schedule label={g.schedule} big />
+            <span className="flex-1">
+              <span className="zls-label block text-[10px] text-[var(--zls-ice)]">Time</span>
+              <span className="zls-label block text-[1.45rem] text-white">{time}</span>
+            </span>
           </div>
-          {!state.fresh && <p className="mt-3 text-sm text-fg-2">Your team already chose this group. Group choices are final and cannot be changed.</p>}
+          {g.startsAt && (
+            <p className="zls-label mt-3 text-[13px] text-[rgba(216,239,255,0.7)]">
+              Match starts in <ZlsCountdown at={g.startsAt} className="text-white" />
+            </p>
+          )}
+          {!state.fresh && <p className="mt-4 text-sm text-[rgba(216,239,255,0.75)]">Your team already chose this group. Group choices are final.</p>}
         </div>
-        <div className="mx-auto mt-6 max-w-md rounded-xl border border-[#25D366]/50 bg-[#25D366]/10 px-4 py-3 text-sm text-fg">
-          <strong>Join your group’s WhatsApp now.</strong> Your group is final and can’t be changed — all match details are shared in the WhatsApp group.
-          {state.fresh && left > 0 && <span className="mt-1 block font-mono text-xs text-[#25D366]">Taking you to WhatsApp in {left}…</span>}
+
+        <div className="mx-auto mt-7 max-w-md border border-[rgba(37,211,102,0.45)] bg-[rgba(37,211,102,0.08)] px-4 py-3 text-sm text-white">
+          <b>Step 3: join your group’s WhatsApp now.</b> Room ID, password and all match updates are shared there.
+          {state.fresh && left > 0 && <span className="zls-label mt-1 block text-[13px] text-[#4ff08f]">Opening WhatsApp in {left}…</span>}
         </div>
-        <a
-          href={g.whatsappUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="mt-7 inline-flex items-center justify-center gap-3 rounded-full bg-[#25D366] px-7 py-4 font-semibold text-black shadow-[0_15px_40px_-12px_rgba(37,211,102,0.7)] transition hover:brightness-110"
-        >
-          <svg aria-hidden viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+        <a href={g.whatsappUrl} target="_blank" rel="noopener noreferrer" className="zls-btn zls-btn-wa mt-6 w-full max-w-md">
+          <svg aria-hidden viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
             <path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.6.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3a.5.5 0 0 0 0-.4l-.8-1.9c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6a2.7 2.7 0 0 0 1.8-1.2 2.2 2.2 0 0 0 .1-1.3c0-.1-.2-.2-.5-.3Z" />
           </svg>
-          Join the {g.name} WhatsApp group
+          Join WhatsApp group
         </a>
-        <p className="mt-4 text-xs text-fg-3">Keep your key. Opening this page again with it shows this link again.</p>
-      </Card>
+        <p className="mt-4 text-xs text-[rgba(216,239,255,0.55)]">Keep your key. Entering it here again shows this page and link again.</p>
+      </section>
 
-      <Card>
+      <section className="zls-panel zls-cut zls-rise p-6 sm:p-8" style={{ animationDelay: '200ms' }}>
         <div className="flex items-baseline justify-between gap-4">
-          <p className="font-display text-sm uppercase tracking-wide">Teams in {g.name}</p>
-          <p className="font-mono text-xs text-fg-3">
+          <p className="zls-label text-[15px] text-white">Teams in {g.name}</p>
+          <p className="zls-label text-[14px] text-[var(--zls-ice)]">
             {g.teams.length}/{g.capacity}
           </p>
         </div>
         <div className="mt-3">
-          <Slots used={g.teams.length} capacity={g.capacity} />
+          <SlotBar used={g.teams.length} capacity={g.capacity} />
         </div>
-        <ol className="mt-5 grid gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2">
+        <ol className="mt-5 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
           {g.teams.map((t, i) => (
-            <li key={`${t}-${i}`} className={`flex gap-2 ${t === state.team ? 'text-[#f3dc9b]' : 'text-fg-2'}`}>
-              <span className="w-6 shrink-0 text-right font-mono text-fg-3">{g.slots[i] ?? i + 1}.</span>
-              <span>
+            <li key={`${t}-${i}`} className={`flex gap-3 ${t === state.team ? 'text-white' : 'text-[rgba(216,239,255,0.75)]'}`}>
+              <span className="zls-label w-6 shrink-0 text-right text-[var(--zls-ice)]">{g.slots[i] ?? i + 1}</span>
+              <span className={t === state.team ? 'font-semibold' : ''}>
                 {t}
                 {t === state.team ? ' (you)' : ''}
               </span>
             </li>
           ))}
         </ol>
-      </Card>
+      </section>
     </div>
   )
 }
