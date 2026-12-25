@@ -18,7 +18,7 @@ import type { AdminGroup, AdminTeam } from '@/server/services/zls-admin'
 import { SubmitButton } from './form'
 
 const PORTAL = 'https://www.zenithesports.pk/zenithlegionseries'
-const QR_PORTAL = 'https://www.zenithesports.pk/zenithlegionseries/qualifiersround'
+const QR_PORTAL = 'https://www.zenithesports.pk/zenithlegionseries'
 const ADMINS = ['Admin 1', 'Admin 2', 'Admin 3', 'Admin 4', 'Admin 5']
 
 export type { ZlsRound }

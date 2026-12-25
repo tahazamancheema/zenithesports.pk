@@ -62,12 +62,12 @@ describe('Legion Series schedule editor', () => {
   })
 
   it('opens and closes each round', async () => {
-    await setRoundOpen('qf', false, null)
-    await setRoundOpen('qr', true, parsePktLocal('2026-12-20T23:59'))
+    await setRoundOpen('sf', false, null)
+    await setRoundOpen('pf', true, parsePktLocal('2026-12-20T23:59'))
     const d = await scheduleData()
-    expect(d.rounds.map((r) => r.round)).toEqual(['first', 'qr', 'qf', 'sf', 'gf'])
-    expect(d.rounds.find((r) => r.round === 'qf')!.open).toBe(false)
-    expect(d.rounds.find((r) => r.round === 'qr')).toMatchObject({ open: true, closesAt: '2026-12-20T18:59:00.000Z' })
-    await setRoundOpen('qf', true, null)
+    expect(d.rounds.map((r) => r.round)).toEqual(['sf', 'pf'])
+    expect(d.rounds.find((r) => r.round === 'sf')!.open).toBe(false)
+    expect(d.rounds.find((r) => r.round === 'pf')).toMatchObject({ open: true, closesAt: '2026-12-20T18:59:00.000Z' })
+    await setRoundOpen('sf', true, null)
   })
 })

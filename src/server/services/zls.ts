@@ -17,8 +17,8 @@ export const upper = (name: string) => name.toLocaleUpperCase('en')
  */
 
 /** teams[i] holds slot slots[i] (1, 2, 3… in the first round; 5, 6, 7… in the Qualifiers Round). */
-export type ZlsGroup = { id: number; name: string; schedule: string; left: number; capacity: number; teams: string[]; slots: number[] }
-export type ZlsChosen = { id: number; name: string; schedule: string; whatsappUrl: string; capacity: number; teams: string[]; slots: number[] }
+export type ZlsGroup = { id: number; name: string; schedule: string; left: number; capacity: number; teams: string[]; slots: number[]; startsAt?: string | null }
+export type ZlsChosen = { id: number; name: string; schedule: string; whatsappUrl: string; capacity: number; teams: string[]; slots: number[]; startsAt?: string | null }
 
 export type ZlsLookup =
   | { kind: 'invalid' }

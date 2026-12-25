@@ -45,7 +45,7 @@ function Status({ state }: { state: ZlsScheduleState }) {
 
 const nextName = (round: ZlsRound, groups: ScheduleGroup[]) => {
   const n = groups.length + 1
-  return round === 'first' ? `Group ${n}` : round === 'qr' ? `QR-${n}` : round === 'gf' ? 'GF' : `${round.toUpperCase()}-${n}`
+  return round === 'first' ? `Group ${n}` : round === 'qr' ? `QR-${n}` : `${round.toUpperCase()}-${n}`
 }
 
 /** /admin?tab=schedule — every round's open/close switch and every group's details, editable. */

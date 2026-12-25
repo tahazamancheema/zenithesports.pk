@@ -1,5 +1,5 @@
 import 'server-only'
-import { STAGE_INFO, type ZlsStage } from '@/lib/zls-stages'
+import { STAGE_INFO, ZLS_STAGES, type ZlsStage } from '@/lib/zls-stages'
 import { audit, PUBLIC_ACTOR } from '../audit'
 import { db } from '../db'
 import { enqueue } from '../notify'
@@ -33,16 +33,25 @@ async function rosterOf(stage: ZlsStage, groupId: number) {
 }
 
 async function chosenGroup(stage: ZlsStage, id: number): Promise<ZlsChosen> {
-  const [g] = await db()<{ id: number; name: string; scheduleLabel: string; whatsappUrl: string; capacity: number }[]>`
-    select id, name, schedule_label, whatsapp_url, capacity from zenith.zls_stage_groups where stage = ${stage} and id = ${id}
+  const [g] = await db()<{ id: number; name: string; scheduleLabel: string; whatsappUrl: string; capacity: number; startsAt: Date | null }[]>`
+    select id, name, schedule_label, whatsapp_url, capacity, starts_at from zenith.zls_stage_groups where stage = ${stage} and id = ${id}
   `
   const r = await rosterOf(stage, id)
-  return { id: g.id, name: g.name, schedule: g.scheduleLabel, whatsappUrl: g.whatsappUrl, capacity: g.capacity, teams: r.map((x) => upper(x.teamName)), slots: r.map((x) => x.slot) }
+  return {
+    id: g.id,
+    name: g.name,
+    schedule: g.scheduleLabel,
+    whatsappUrl: g.whatsappUrl,
+    capacity: g.capacity,
+    teams: r.map((x) => upper(x.teamName)),
+    slots: r.map((x) => x.slot),
+    startsAt: g.startsAt ? g.startsAt.toISOString() : null,
+  }
 }
 
 async function allGroups(stage: ZlsStage): Promise<ZlsGroup[]> {
-  const groups = await db()<{ id: number; name: string; scheduleLabel: string; capacity: number; teamCount: number }[]>`
-    select id, name, schedule_label, capacity, team_count
+  const groups = await db()<{ id: number; name: string; scheduleLabel: string; capacity: number; teamCount: number; startsAt: Date | null }[]>`
+    select id, name, schedule_label, capacity, team_count, starts_at
       from zenith.zls_stage_groups where stage = ${stage} order by starts_at nulls last, id
   `
   const members = await db()<{ groupId: number; slot: number; teamName: string }[]>`
@@ -61,8 +70,35 @@ async function allGroups(stage: ZlsStage): Promise<ZlsGroup[]> {
       left: g.capacity - g.teamCount,
       teams: m.map((x) => upper(x.teamName)),
       slots: m.map((x) => x.slot),
+      startsAt: g.startsAt ? g.startsAt.toISOString() : null,
     }
   })
+}
+
+/** Public overview for the Legion Series main page: each round's groups, dates and fill (no team names). */
+export type ZlsPublicRound = {
+  stage: ZlsStage
+  open: boolean
+  groups: { id: number; name: string; schedule: string; startsAt: string | null; capacity: number; teamCount: number }[]
+}
+
+export async function publicRounds(): Promise<ZlsPublicRound[]> {
+  const stages = await db()<{ code: ZlsStage; open: boolean }[]>`
+    select code, (is_open and (closes_at is null or closes_at > now())) as open
+      from zenith.zls_stages where code = any(${[...ZLS_STAGES]}::text[])
+  `
+  const groups = await db()<{ stage: ZlsStage; id: number; name: string; scheduleLabel: string; startsAt: Date | null; capacity: number; teamCount: number }[]>`
+    select stage, id, name, schedule_label, starts_at, capacity, team_count
+      from zenith.zls_stage_groups where stage = any(${[...ZLS_STAGES]}::text[])
+     order by starts_at nulls last, id
+  `
+  return ZLS_STAGES.map((stage) => ({
+    stage,
+    open: stages.find((s) => s.code === stage)?.open ?? false,
+    groups: groups
+      .filter((g) => g.stage === stage)
+      .map((g) => ({ id: g.id, name: g.name, schedule: g.scheduleLabel, startsAt: g.startsAt ? g.startsAt.toISOString() : null, capacity: g.capacity, teamCount: g.teamCount })),
+  }))
 }
 
 export async function stageLookup(stage: ZlsStage, canonicalKey: string): Promise<ZlsLookup> {

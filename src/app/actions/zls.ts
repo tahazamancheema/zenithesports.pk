@@ -4,8 +4,7 @@ import { after } from 'next/server'
 import { failure, guardPublic } from '@/server/action-guard'
 import { deliverPending } from '@/server/notify'
 import { consume, RateLimitError } from '@/server/rate-limit'
-import { choose, lookup, normalizeKey, type ZlsChoice, type ZlsLookup } from '@/server/services/zls'
-import { qrChoose, qrLookup } from '@/server/services/zls-qr'
+import { normalizeKey, type ZlsChoice, type ZlsLookup } from '@/server/services/zls'
 import { stageChoose, stageLookup } from '@/server/services/zls-stage'
 import type { ZlsState } from '@/lib/zls-state'
 import { STAGE_INFO, type ZlsStage } from '@/lib/zls-stages'
@@ -24,8 +23,6 @@ type Round = {
   single?: boolean
 }
 
-const FIRST: Round = { form: 'zls', name: 'Legion Series', lookup, choose }
-const QUALIFIERS_ROUND: Round = { form: 'zls-qr', name: 'Qualifiers Round', lookup: qrLookup, choose: qrChoose }
 const stageRound = (stage: ZlsStage): Round => ({
   form: `zls-${stage}`,
   name: STAGE_INFO[stage].name,
@@ -92,27 +89,12 @@ async function handle(round: Round, prev: ZlsState, fd: FormData): Promise<ZlsSt
   }
 }
 
-/** First round: /zenithlegionseries */
-export async function zlsAction(prev: ZlsState, fd: FormData): Promise<ZlsState> {
-  return handle(FIRST, prev, fd)
-}
-
-/** Qualifiers Round: /zenithlegionseries/qualifiersround — qualified teams only. */
-export async function zlsQrAction(prev: ZlsState, fd: FormData): Promise<ZlsState> {
-  return handle(QUALIFIERS_ROUND, prev, fd)
-}
-
-/** Quarter Finals: /zenithlegionseries/quarterfinals — qualified teams only. */
-export async function zlsQfAction(prev: ZlsState, fd: FormData): Promise<ZlsState> {
-  return handle(stageRound('qf'), prev, fd)
-}
-
-/** Semi Finals: /zenithlegionseries/semifinals — qualified teams only. */
+/** Semi-Finals: /zenithlegionseries/semifinals — qualified teams only. */
 export async function zlsSfAction(prev: ZlsState, fd: FormData): Promise<ZlsState> {
   return handle(stageRound('sf'), prev, fd)
 }
 
-/** Grand Finals: /zenithlegionseries/grandfinals — qualified teams go straight into the one group. */
-export async function zlsGfAction(prev: ZlsState, fd: FormData): Promise<ZlsState> {
-  return handle(stageRound('gf'), prev, fd)
+/** Pre-Finals: /zenithlegionseries/prefinals — qualified teams only. */
+export async function zlsPfAction(prev: ZlsState, fd: FormData): Promise<ZlsState> {
+  return handle(stageRound('pf'), prev, fd)
 }

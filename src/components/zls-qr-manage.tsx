@@ -76,7 +76,7 @@ export function ZlsRoundManage({
 function FromPrevious({ round, candidates }: { round: ListRound; candidates: Candidate[] }) {
   const [q, setQ] = useState('')
   // Stages: show teams from the previous round first; every other registered team only on request.
-  const hasPrevious = round !== 'qr'
+  const hasPrevious = round !== 'qr' && candidates.some((c) => c.previous)
   const [everyone, setEveryone] = useState(false)
   const [picked, setPicked] = useState<Set<number>>(new Set())
   const [msg, setMsg] = useState<string | null>(null)

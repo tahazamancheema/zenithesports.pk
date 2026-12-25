@@ -213,7 +213,7 @@ export async function zlsMoveTeam(round: 'first' | 'qr' | ZlsStage, teamId: numb
 
 export type ZlsScheduleState = { error?: string; ok?: string }
 
-const ROUNDS: readonly ZlsRound[] = ['first', 'qr', 'qf', 'sf', 'gf']
+const ROUNDS: readonly ZlsRound[] = ['sf', 'pf']
 const isRound = (v: unknown): v is ZlsRound => typeof v === 'string' && (ROUNDS as readonly string[]).includes(v)
 
 async function adminGuard(): Promise<string | null> {

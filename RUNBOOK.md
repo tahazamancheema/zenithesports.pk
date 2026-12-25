@@ -111,3 +111,10 @@ Migrations are additive and checksummed; add new files rather than editing appli
 - Open/close a stage with `zenith.zls_stages.is_open` / `closes_at`.
 - Grand Finals has one group, so a team on the Grand Finals list is placed straight away when it enters its key.
 - Admin: `/admin?round=qf|sf|gf` — add teams from the previous round (or any team that has a key), create a brand-new team with a new key, remove a team that has not chosen yet, WhatsApp buttons and slot lists, group moves.
+
+### Legion Series — new roadmap (from 25 Dec 2026)
+
+- Roadmap: Qualifiers → Quarterfinals → Semi-Finals → Pre-Finals → Grand Finals. Only Semi-Finals (`/zenithlegionseries/semifinals`, 4 groups × 9) and Pre-Finals (`/zenithlegionseries/prefinals`, 2 groups × 10) have group selection; slots start at 5. Grand Finals is handled by the organisers (no page).
+- `/zenithlegionseries` is the tournament page (roadmap, live round, how it works). The old Qualifiers Round, Quarter Finals and Grand Finals pages were removed.
+- Old group records (first round, Qualifiers Round, earlier knockout stages) were cleared on 25 Dec; copies are in `zenith.zls_archive_20261225_*`. Teams and keys were kept.
+- Admin `/admin`: Semi-Finals and Pre-Finals tabs (add teams, create teams, WhatsApp buttons, move groups) and Schedule & settings (open/close a round, edit groups and WhatsApp links).
