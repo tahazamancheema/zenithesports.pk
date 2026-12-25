@@ -24,7 +24,7 @@ const HISAAB_ANON_KEY =
 const HISAAB_LOGIN_EMAIL = 'hisaab@zenithesports.pk'
 
 const COOKIE = 'zls_admin'
-const COOKIE_PATH = '/admin'
+const COOKIE_PATH = '/zenithlegionseries/admin'
 const SESSION_SECONDS = 12 * 3600
 
 export async function verifyHisaabPassword(password: string): Promise<boolean> {

@@ -29,7 +29,7 @@ export function ZlsQrManage(props: { candidates: QrCandidate[]; removable: { id:
 }
 
 /**
- * Qualified-team list management on /admin?round=qr|qf|sf|gf:
+ * Qualified-team list management on /zenithlegionseries/admin?round=sf|pf:
  * add teams that already have a key (they keep it), create a brand-new team
  * with a fresh key, or take a team off the list before it has chosen a group.
  */
@@ -38,11 +38,14 @@ export function ZlsRoundManage({
   candidates,
   removable,
   capacity,
+  schedule = [],
 }: {
   round: ListRound
   candidates: (QrCandidate | StageCandidate)[]
   removable: { id: number; team: string }[]
   capacity?: number
+  /** "Group 1 — Sun 27 Dec · 10:40 PM PKT" lines for the WhatsApp invite. */
+  schedule?: string[]
 }) {
   const [mode, setMode] = useState<Mode>('previous')
   const name = ROUND_NAME[round]
@@ -67,7 +70,7 @@ export function ZlsRoundManage({
         </button>
       </div>
       {mode === 'previous' && <FromPrevious round={round} candidates={candidates} />}
-      {mode === 'new' && <CreateTeam round={round} capacity={capacity} />}
+      {mode === 'new' && <CreateTeam round={round} capacity={capacity} schedule={schedule} />}
       {mode === 'remove' && <Remove round={round} removable={removable} />}
     </section>
   )
@@ -146,9 +149,9 @@ function FromPrevious({ round, candidates }: { round: ListRound; candidates: Can
   )
 }
 
-function CreateTeam({ round, capacity }: { round: ListRound; capacity?: number }) {
+function CreateTeam({ round, capacity, schedule }: { round: ListRound; capacity?: number; schedule: string[] }) {
   const [state, action] = useActionState<ZlsCreateState, FormData>(round === 'qr' ? zlsQrCreateTeam : zlsStageCreateTeam.bind(null, round), {})
-  const message = (team: string, key: string) => (round === 'qr' ? qrWaMessage(team, key) : stageWaMessage(round, team, key, capacity))
+  const message = (team: string, key: string) => (round === 'qr' ? qrWaMessage(team, key) : stageWaMessage(round, team, key, capacity, schedule))
   const [copied, setCopied] = useState(false)
   const c = state.created
   return (

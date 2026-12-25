@@ -23,36 +23,27 @@ const ADMINS = ['Admin 1', 'Admin 2', 'Admin 3', 'Admin 4', 'Admin 5']
 
 export type { ZlsRound }
 
-/** Knockout stage invite (Quarter Finals, Semi Finals, Grand Finals): same key as before. */
-export function stageWaMessage(stage: ZlsStage, team: string, key: string, capacity?: number) {
+/** Semi-Finals / Pre-Finals invite: same key as before, the round's schedule, the steps and the rules. */
+export function stageWaMessage(stage: ZlsStage, team: string, key: string, capacity?: number, schedule: string[] = []) {
   const s = STAGE_INFO[stage]
-  const steps = s.single
-    ? ['1. Open the link and enter your team key', '2. You are placed in the Grand Finals lobby straight away', '3. Join the Grand Finals WhatsApp group from the page']
-    : [
-        '1. Open the link and enter your team key',
-        '2. Look at the groups — each plays on its own date at 10:40 PM, and you can see which teams are already in each',
-        '3. Pick one, confirm, then join your group’s WhatsApp',
-      ]
-  const rules = s.single
-    ? ['🔒 Don’t share your key. Anyone who has it can use your team’s slot.']
-    : [
-        '⚠️ Your choice is FINAL — it cannot be changed later.',
-        ...(capacity ? [`⏳ Each group has only ${capacity} slots. When a group is full it closes.`] : []),
-        '🔒 Don’t share your key. Anyone who has it can choose a group for your team.',
-      ]
   return [
     `*Zenith Legion Series — ${s.name}* 🏆`,
     '',
-    `Congratulations *${team}*, you have reached the ${s.name}!`,
+    `Congratulations *${team}*, you have qualified for the ${s.name}!`,
     `Your team key (same as before): *${key}*`,
     '',
-    s.single ? `Get your ${s.name} slot here:` : `Choose your ${s.name} group here:`,
+    `Pick your ${s.name} group here:`,
     `https://www.zenithesports.pk${s.path}`,
+    ...(schedule.length ? ['', `*${s.name} schedule:*`, ...schedule.map((l) => `• ${l}`)] : []),
     '',
     '*How it works:*',
-    ...steps,
+    '1. Open the link and enter your team key',
+    '2. Look at the groups — check the date and time, the free slots and the teams already in each',
+    '3. Pick one, confirm, then join your group’s WhatsApp',
     '',
-    ...rules,
+    '⚠️ Your choice is FINAL — it cannot be changed later.',
+    ...(capacity ? [`⏳ Each group has only ${capacity} slots. When a group is full it closes.`] : []),
+    '🔒 Don’t share your key. Anyone who has it can choose a group for your team.',
     '',
     '— Zenith Esports',
   ].join('\n')
@@ -111,7 +102,7 @@ export function ZlsAdminLogin() {
     <form action={action} className="panel-raised grid gap-5 p-8">
       <div>
         <p className="t-label">Zenith Legion Series</p>
-        <h1 className="t-display mt-3 text-xl">Send keys</h1>
+        <h1 className="t-display mt-3 text-xl">Legion Series admin</h1>
         <p className="mt-2 text-sm text-fg-2">Enter the ZenithHisaab password.</p>
       </div>
       {state.error && (
@@ -143,7 +134,8 @@ export function ZlsAdminBoard({
   const qr = round === 'qr'
   const stage = round !== 'first' && round !== 'qr' ? round : null
   const capacity = groups[0]?.capacity
-  const message = stage ? (team: string, key: string) => stageWaMessage(stage, team, key, capacity) : qr ? qrWaMessage : waMessage
+  const schedule = groups.map((g) => `${g.name} — ${g.schedule}`)
+  const message = stage ? (team: string, key: string) => stageWaMessage(stage, team, key, capacity, schedule) : qr ? qrWaMessage : waMessage
   const mark = stage ? (id: number, by: string) => zlsStageMarkSent(stage, id, by) : qr ? zlsQrMarkSent : zlsMarkSent
   const unmark = stage ? (id: number) => zlsStageUnmarkSent(stage, id) : qr ? zlsQrUnmarkSent : zlsUnmarkSent
   const later = round !== 'first'
@@ -199,7 +191,7 @@ export function ZlsAdminBoard({
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="t-label">Zenith Legion Series{later ? ` · ${ROUND_NAME[round]}` : ''}</p>
-          <h1 className="t-display mt-2 text-2xl">{later ? 'Qualified teams & slot lists' : 'Send keys & slot lists'}</h1>
+          <h1 className="t-display mt-2 text-2xl">{stage ? `Teams qualified for the ${STAGE_INFO[stage].name}` : later ? 'Qualified teams & slot lists' : 'Send keys & slot lists'}</h1>
           <p className="mt-2 text-sm text-fg-2">
             {teams.length} {later ? 'qualified ' : ''}teams · WhatsApp opened for {totalSent} · {chosen} have chosen a group · selection is{' '}
             <strong className={open ? 'text-[#25D366]' : 'text-bad'}>{open ? 'OPEN' : 'CLOSED'}</strong>
@@ -258,7 +250,7 @@ export function ZlsAdminBoard({
 
       {/* ── WhatsApp send list ──────────────────────────────────────────── */}
       <section className="grid gap-4">
-        <h2 className="t-label">WhatsApp send list</h2>
+        <h2 className="t-label">{stage ? `Qualified for the ${STAGE_INFO[stage].name} — send each team its WhatsApp invite` : 'WhatsApp send list'}</h2>
         <div className="flex flex-wrap items-center gap-3">
           <select className="input w-auto" value={admin} onChange={(e) => setAdmin(Number(e.target.value))} aria-label="Whose list">
             <option value={0}>Everyone</option>

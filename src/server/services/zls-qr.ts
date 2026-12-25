@@ -92,7 +92,7 @@ async function notifyIfFull(groupId: number) {
     channel: 'email',
     recipient: g.adminEmail,
     subject: `Zenith Legion Series Qualifiers Round: ${g.name} is full (${g.capacity}/${g.capacity})`,
-    body: `${g.name} — ${g.scheduleLabel}\n\nSlot list:\n${list}\n\nAll groups: www.zenithesports.pk/admin?round=qr`,
+    body: `${g.name} — ${g.scheduleLabel}\n\nSlot list:\n${list}\n\nAll groups: www.zenithesports.pk/zenithlegionseries/admin`,
   })
   return true
 }

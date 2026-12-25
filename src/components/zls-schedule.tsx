@@ -48,7 +48,7 @@ const nextName = (round: ZlsRound, groups: ScheduleGroup[]) => {
   return round === 'first' ? `Group ${n}` : round === 'qr' ? `QR-${n}` : `${round.toUpperCase()}-${n}`
 }
 
-/** /admin?tab=schedule — every round's open/close switch and every group's details, editable. */
+/** /zenithlegionseries/admin?tab=schedule — every round's open/close switch and every group's details, editable. */
 export function ZlsSchedule({ rounds, adminEmail }: { rounds: ScheduleRound[]; adminEmail: string | null }) {
   return (
     <div className="grid gap-10">
