@@ -23,6 +23,14 @@ const ADMINS = ['Admin 1', 'Admin 2', 'Admin 3', 'Admin 4', 'Admin 5']
 
 export type { ZlsRound }
 
+/** 24 hours from the moment the admin opens the message, in Pakistan time: "Sat 26 Dec, 3:10 PM PKT". */
+function deadline24h() {
+  const d = new Date(Date.now() + 24 * 3600 * 1000)
+  const f = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Karachi', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true })
+  const p = Object.fromEntries(f.formatToParts(d).map((x) => [x.type, x.value]))
+  return `${p.weekday} ${p.day} ${p.month}, ${p.hour}:${p.minute} ${String(p.dayPeriod).toUpperCase()} PKT`
+}
+
 /** Semi-Finals / Pre-Finals invite: same key as before, the round's schedule, the steps and the rules. */
 export function stageWaMessage(stage: ZlsStage, team: string, key: string, capacity?: number, schedule: string[] = []) {
   const s = STAGE_INFO[stage]
@@ -41,8 +49,9 @@ export function stageWaMessage(stage: ZlsStage, team: string, key: string, capac
     '2. Look at the groups — check the date and time, the free slots and the teams already in each',
     '3. Pick one, confirm, then join your group’s WhatsApp',
     '',
+    `⏰ *Deadline: ${deadline24h()}* — choose your group within 24 hours of this message.`,
+    `🏁 *First come, first serve.*${capacity ? ` Each group has only ${capacity} slots — when a group is full it closes, so pick early.` : ' When a group is full it closes, so pick early.'}`,
     '⚠️ Your choice is FINAL — it cannot be changed later.',
-    ...(capacity ? [`⏳ Each group has only ${capacity} slots. When a group is full it closes.`] : []),
     '🔒 Don’t share your key. Anyone who has it can choose a group for your team.',
     '',
     '— Zenith Esports',
@@ -304,7 +313,11 @@ export function ZlsAdminBoard({
                           href={href}
                           target="_blank"
                           rel="noopener noreferrer"
-                          onClick={() => open_(t)}
+                          onClick={(e) => {
+                            // Rebuild the text on click so the 24-hour deadline counts from the moment it is sent.
+                            e.currentTarget.href = `https://wa.me/${t.wa}?text=${encodeURIComponent(message(t.team, t.key!))}`
+                            open_(t)
+                          }}
                           className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold ${done ? 'border border-[#25D366]/50 text-[#25D366]' : 'bg-[#25D366] text-black'}`}
                         >
                           {done ? `Sent ✓ ${sentBy(t) ?? ''} · open again` : 'Open WhatsApp →'}

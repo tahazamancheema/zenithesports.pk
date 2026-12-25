@@ -174,7 +174,7 @@ function CreateTeam({ round, capacity, schedule }: { round: ListRound; capacity?
               {copied ? 'Copied ✓' : 'Copy key'}
             </button>
             {c.wa && (
-              <a className="btn btn-primary btn-sm" href={`https://wa.me/${c.wa}?text=${encodeURIComponent(message(c.team, c.key))}`} target="_blank" rel="noopener noreferrer">
+              <a className="btn btn-primary btn-sm" href={`https://wa.me/${c.wa}?text=${encodeURIComponent(message(c.team, c.key))}`} target="_blank" rel="noopener noreferrer" onClick={(e) => { e.currentTarget.href = `https://wa.me/${c.wa}?text=${encodeURIComponent(message(c.team, c.key))}` }}>
                 Send on WhatsApp
               </a>
             )}

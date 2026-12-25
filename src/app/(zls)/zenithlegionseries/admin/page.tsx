@@ -5,7 +5,8 @@ import { ZlsRoundManage } from '@/components/zls-qr-manage'
 import { ZlsSchedule } from '@/components/zls-schedule'
 import { isZlsStage, ROUND_NAME, ZLS_STAGES, type ZlsRound, type ZlsStage } from '@/lib/zls-stages'
 import { scheduleData } from '@/server/services/zls-schedule'
-import { isAdmin, keysConfigured, stageAdminData, stageCandidates } from '@/server/services/zls-admin'
+import { allTeams, isAdmin, keysConfigured, stageAdminData, stageCandidates } from '@/server/services/zls-admin'
+import { ZlsTeamDirectory } from '@/components/zls-team-directory'
 
 export const metadata: Metadata = { title: 'Zenith Legion Series — admin', robots: { index: false, follow: false } }
 
@@ -30,6 +31,15 @@ export default async function ZlsAdminPage({ searchParams }: { searchParams: Pro
       </div>
     )
   }
+  if (sp.tab === 'teams') {
+    const teams = await allTeams()
+    return (
+      <div className="mx-auto max-w-7xl px-4 py-10 sm:px-8">
+        <Nav current="teams" tab={tab} />
+        <ZlsTeamDirectory teams={teams} />
+      </div>
+    )
+  }
   const param = sp.round
   const round: ZlsStage = isZlsStage(param) ? param : 'sf'
   const data = await stageAdminData(round)
@@ -48,11 +58,11 @@ export default async function ZlsAdminPage({ searchParams }: { searchParams: Pro
         />
       </div>
       <ZlsAdminBoard key={round} teams={data.teams} groups={data.groups} open={data.open} keysReady={keysConfigured()} round={round} />
-    </main>
+    </div>
   )
 }
 
-function Nav({ current, tab }: { current: ZlsRound | 'schedule'; tab: (on: boolean) => string }) {
+function Nav({ current, tab }: { current: ZlsRound | 'schedule' | 'teams'; tab: (on: boolean) => string }) {
   return (
     <nav className="mb-8 flex flex-wrap gap-2" aria-label="Admin sections">
       {ROUNDS.map((r) => (
@@ -60,6 +70,9 @@ function Nav({ current, tab }: { current: ZlsRound | 'schedule'; tab: (on: boole
           {ROUND_NAME[r]}
         </Link>
       ))}
+      <Link href="/zenithlegionseries/admin?tab=teams" className={tab(current === 'teams')} aria-current={current === 'teams' ? 'page' : undefined}>
+        All teams
+      </Link>
       <Link href="/zenithlegionseries/admin?tab=schedule" className={tab(current === 'schedule')} aria-current={current === 'schedule' ? 'page' : undefined}>
         Schedule &amp; settings
       </Link>
